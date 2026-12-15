@@ -69,7 +69,7 @@ namespace SerialTVCatalog
         private Point? lastFilterLocation;
         private bool searching;
         private int searchPage = 1;
-        private int popularPage = 1;
+        private int popularPage = 0;
         private bool lastRequestWasPopular;
 
         public MainForm()
@@ -121,10 +121,10 @@ namespace SerialTVCatalog
             popularButton.Click += (s, e) => LoadPopular(1, true);
             toolbar.Controls.Add(popularButton);
             moreButton = MakeButton("Ещё ▾", 768, 7, 90);
-            moreButton.Enabled = false;
+            moreButton.Enabled = true;
             moreButton.Click += (s, e) =>
             {
-                if (lastRequestWasPopular) LoadPopular(popularPage + 1, true);
+                if (lastRequestWasPopular || String.IsNullOrWhiteSpace(searchBox.Text)) LoadPopular(popularPage + 1, true);
                 else SearchCatalog(searchPage + 1);
             };
             toolbar.Controls.Add(moreButton);
@@ -333,6 +333,8 @@ namespace SerialTVCatalog
                     popularButton.Enabled = true;
                     if (error != null)
                     {
+                        searchPage = Math.Max(0, page - 1);
+                        moreButton.Enabled = true;
                         status.Text = "Не удалось выполнить поиск. Проверьте ключ TMDB или интернет.";
                         MessageBox.Show("Ошибка поиска:\r\n" + error.Message, "Поиск", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                         return;
@@ -380,6 +382,8 @@ namespace SerialTVCatalog
                     popularButton.Enabled = true;
                     if (error != null)
                     {
+                        popularPage = Math.Max(0, page - 1);
+                        moreButton.Enabled = true;
                         status.Text = "TMDB не ответил. Проверьте токен и соединение.";
                         MessageBox.Show("Ошибка TMDB:\r\n" + error.Message, "TMDB", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                         return;
