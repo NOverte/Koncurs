@@ -42,10 +42,17 @@ namespace SerialTVCatalog
                     List<Series> saved = new JavaScriptSerializer().Deserialize<List<Series>>(File.ReadAllText(FilePath));
                     if (saved != null && saved.Count > 0)
                     {
+                        var unique = new List<Series>();
+                        foreach (Series item in saved)
+                        {
+                            if (item == null || String.IsNullOrWhiteSpace(item.Title)) continue;
+                            if (!unique.Exists(x => String.Equals(x.Title.Trim(), item.Title.Trim(), StringComparison.OrdinalIgnoreCase)))
+                                unique.Add(item);
+                        }
                         foreach (Series seed in StarterCatalog())
-                            if (!saved.Exists(x => x != null && String.Equals(x.Title, seed.Title, StringComparison.OrdinalIgnoreCase)))
-                                saved.Add(seed);
-                        return saved;
+                            if (!unique.Exists(x => String.Equals(x.Title.Trim(), seed.Title.Trim(), StringComparison.OrdinalIgnoreCase)))
+                                unique.Add(seed);
+                        return unique;
                     }
                 }
             }

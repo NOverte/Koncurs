@@ -286,7 +286,6 @@ namespace SerialTVCatalog
         private void RenderCards()
         {
             if (cards == null) return;
-            int previousScroll = cards.VerticalScroll.Value;
             cards.SuspendLayout();
             cards.Controls.Clear();
             string query = searchBox == null ? "" : searchBox.Text.Trim();
@@ -317,12 +316,8 @@ namespace SerialTVCatalog
                 cards.Controls.Add(CreateCard(series));
                 count++;
             }
-            cards.ResumeLayout();
-            if (previousScroll > 0 && cards.VerticalScroll.Visible)
-            {
-                int maxScroll = Math.Max(0, cards.VerticalScroll.Maximum - cards.VerticalScroll.LargeChange + 1);
-                cards.VerticalScroll.Value = Math.Min(previousScroll, maxScroll);
-            }
+            cards.ResumeLayout(true);
+            if (cards.VerticalScroll.Visible) cards.VerticalScroll.Value = 0;
             status.Text = "Показано: " + count + " из " + items.Count + "  ·  фильтры можно комбинировать";
         }
 
