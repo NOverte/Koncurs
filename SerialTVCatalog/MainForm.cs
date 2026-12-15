@@ -1,13 +1,9 @@
 using System;
-using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Globalization;
-using System.IO;
-using System.Net;
 using System.Runtime.InteropServices;
-using System.Threading;
 using System.Windows.Forms;
 
 namespace SerialTVCatalog
@@ -43,9 +39,6 @@ namespace SerialTVCatalog
         private const int EmSetCueBanner = 0x1501;
 
         private readonly List<Series> items = CatalogStore.Load();
-        private readonly Dictionary<Series, PictureBox> posterControls = new Dictionary<Series, PictureBox>();
-        private readonly ConcurrentDictionary<string, byte[]> posterCache = new ConcurrentDictionary<string, byte[]>();
-        private readonly SemaphoreSlim posterDownloads = new SemaphoreSlim(4);
         private FlowLayoutPanel cards;
         private TextBox searchBox;
         private ComboBox genreFilter;
@@ -55,7 +48,6 @@ namespace SerialTVCatalog
         private ComboBox typeFilter;
         private ComboBox ratingFilter;
         private ComboBox sortFilter;
-        private ComboBox apiLanguageFilter;
         private NumericUpDown fromYear;
         private NumericUpDown toYear;
         private Label status;
@@ -63,15 +55,10 @@ namespace SerialTVCatalog
         private Button apiSearch;
         private Button filterButton;
         private Form filterPopup;
-        private string tmdbToken;
+        private FlowLayoutPanel categorySidebar;
         private Point? lastFilterLocation;
         private bool searching;
-        private int searchPage = 1;
         private const int MaxAutomaticPages = 5;
-        private string activeSearchQuery;
-        private string activeSearchLanguage;
-        private int popularPage;
-        private bool lastRequestWasPopular;
         private bool hasMorePages;
         private bool scrollLoadPending;
 
@@ -80,11 +67,9 @@ namespace SerialTVCatalog
             InitializeComponent();
             if (System.ComponentModel.LicenseManager.UsageMode == System.ComponentModel.LicenseUsageMode.Designtime) return;
             MinimumSize = new Size(900, 620);
-            tmdbToken = TMDbService.LoadToken();
             BuildInterface();
             RenderCards();
-            if (!String.IsNullOrWhiteSpace(tmdbToken)) LoadPopular(1, false);
-            else status.Text = "Стартовый каталог: " + items.Count + " карточек. Для автоматической загрузки каталога TMDB подключите API-токен.";
+            status.Text = "Локальный каталог · " + items.Count + " сериалов";
         }
 
         private void BuildInterface()
@@ -106,21 +91,28 @@ namespace SerialTVCatalog
 
             var toolbar = new Panel { Dock = DockStyle.Fill, BackColor = Color.FromArgb(24, 28, 45), Padding = new Padding(18, 8, 12, 6) };
             layout.Controls.Add(toolbar, 0, 0);
-            searchBox = new TextBox { Location = new Point(4, 9), Width = 280, Height = 30, Font = new Font("Segoe UI", 10) };
+            searchBox = new TextBox { Location = new Point(0, 9), Width = 360, Height = 30, Font = new Font("Segoe UI", 10), Anchor = AnchorStyles.Top };
             searchBox.HandleCreated += (s, e) => SendMessage(searchBox.Handle, EmSetCueBanner, IntPtr.Zero, "Название сериала…");
             searchBox.TextChanged += (s, e) => RenderCards();
             searchBox.KeyDown += (s, e) => { if (e.KeyCode == Keys.Enter) SearchCatalog(); };
             toolbar.Controls.Add(searchBox);
 
-            apiSearch = MakeButton("Найти", 294, 7, 82);
+            apiSearch = MakeButton("Найти", 0, 7, 82);
             apiSearch.Click += (s, e) => SearchCatalog();
             toolbar.Controls.Add(apiSearch);
-            filterButton = MakeButton("Фильтры ▾", 388, 7, 112);
+            filterButton = MakeButton("Ещё фильтры ▾", 0, 7, 132);
             filterButton.Click += (s, e) => ToggleFilters();
             toolbar.Controls.Add(filterButton);
-            var tokenButton = MakeButton("TMDB API", 512, 7, 110);
-            tokenButton.Click += (s, e) => ConfigureTmdb();
-            toolbar.Controls.Add(tokenButton);
+            Action positionToolbar = () =>
+            {
+                int groupWidth = searchBox.Width + apiSearch.Width + 12;
+                int left = Math.Max(12, (toolbar.ClientSize.Width - groupWidth) / 2);
+                searchBox.Left = left;
+                apiSearch.Left = left + searchBox.Width + 8;
+                filterButton.Left = toolbar.ClientSize.Width - filterButton.Width - 18;
+            };
+            toolbar.Resize += (s, e) => positionToolbar();
+            positionToolbar();
 
             var header = new Panel { Dock = DockStyle.Fill, BackColor = Color.FromArgb(18, 21, 35), Padding = new Padding(22, 10, 20, 6) };
             layout.Controls.Add(header, 0, 1);
@@ -131,7 +123,7 @@ namespace SerialTVCatalog
             });
             header.Controls.Add(new Label
             {
-                Text = "Каталог сериалов  ·  готовые карточки  ·  TMDB", AutoSize = true, Location = new Point(6, 47),
+                Text = "Каталог сериалов  ·  автономная коллекция", AutoSize = true, Location = new Point(6, 47),
                 Font = new Font("Segoe UI", 9), ForeColor = Color.LightGray
             });
 
@@ -142,8 +134,15 @@ namespace SerialTVCatalog
             };
             layout.Controls.Add(status, 0, 3);
 
+            var contentHost = new Panel { Dock = DockStyle.Fill, BackColor = Color.FromArgb(18, 21, 35) };
+            layout.Controls.Add(contentHost, 0, 2);
+            categorySidebar = new FlowLayoutPanel { Dock = DockStyle.Left, Width = 200, FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoScroll = true, Padding = new Padding(14), BackColor = Color.FromArgb(24, 28, 45) };
+            categorySidebar.Controls.Add(new Label { Text = "КАТЕГОРИИ", Width = 165, Height = 34, Font = new Font("Segoe UI", 10, FontStyle.Bold), ForeColor = Color.Silver, TextAlign = ContentAlignment.MiddleLeft });
+            AddCategoryButton("Все сериалы", null);
+            foreach (string category in genres) AddCategoryButton(category, category);
             backdrop = new GradientPanel { Dock = DockStyle.Fill, Palette = palettes["Драма"] };
-            layout.Controls.Add(backdrop, 0, 2);
+            contentHost.Controls.Add(backdrop);
+            contentHost.Controls.Add(categorySidebar);
             cards = new FlowLayoutPanel
             {
                 Dock = DockStyle.Fill, AutoScroll = true, WrapContents = true, Padding = new Padding(20),
@@ -153,6 +152,23 @@ namespace SerialTVCatalog
             cards.Scroll += (s, e) => ScheduleScrollCheck();
             cards.MouseWheel += (s, e) => ScheduleScrollCheck();
             BuildFilterPopup();
+        }
+
+        private void AddCategoryButton(string caption, string genre)
+        {
+            var button = new Button { Text = caption, Width = 166, Height = 36, FlatStyle = FlatStyle.Flat, TextAlign = ContentAlignment.MiddleLeft, Padding = new Padding(10, 0, 0, 0), BackColor = Color.FromArgb(32, 37, 57), ForeColor = Color.Gainsboro, Cursor = Cursors.Hand, Margin = new Padding(0, 3, 0, 3) };
+            button.FlatAppearance.BorderSize = 0;
+            button.Click += (s, e) =>
+            {
+                if (genreFilter != null)
+                {
+                    int index = genre == null ? 0 : genreFilter.FindStringExact(genre);
+                    genreFilter.SelectedIndex = index >= 0 ? index : 0;
+                }
+                UpdateBackdrop(genre);
+                RenderCards();
+            };
+            categorySidebar.Controls.Add(button);
         }
 
         private void BuildFilterPopup()
@@ -168,12 +184,12 @@ namespace SerialTVCatalog
 
             var grid = new TableLayoutPanel
             {
-                Dock = DockStyle.Fill, Padding = new Padding(16), ColumnCount = 2, RowCount = 9,
+                Dock = DockStyle.Fill, Padding = new Padding(16), ColumnCount = 2, RowCount = 8,
                 BackColor = Color.FromArgb(29, 33, 51)
             };
             grid.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 130));
             grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-            for (int i = 0; i < 9; i++) grid.RowStyles.Add(new RowStyle(SizeType.Percent, 11.11f));
+            for (int i = 0; i < 8; i++) grid.RowStyles.Add(new RowStyle(SizeType.Percent, 11.11f));
             filterPopup.Controls.Add(grid);
 
             genreFilter = AddFilter(grid, 0, "Жанр", "Все жанры", genres);
@@ -196,8 +212,6 @@ namespace SerialTVCatalog
             grid.Controls.Add(years, 1, 6);
 
             sortFilter = AddFilter(grid, 7, "Сортировка", "Сначала популярные", new[] { "По названию", "Сначала новые", "По рейтингу" });
-            apiLanguageFilter = AddFilter(grid, 8, "Язык поиска / описаний", "Русский", new[] { "English", "Español", "Français", "Deutsch", "日本語", "한국어", "Português", "Italiano", "中文", "Suomi", "Svenska", "Polski" });
-            apiLanguageFilter.SelectedIndex = DefaultApiLanguageIndex();
             genreFilter.SelectedIndexChanged += (s, e) =>
             {
                 UpdateBackdrop(genreFilter.SelectedIndex == 0 ? null : genreFilter.Text);
@@ -217,15 +231,7 @@ namespace SerialTVCatalog
 
         private void LoadNextPageWhenNeeded()
         {
-            if (cards == null || searching || !hasMorePages || scrollLoadPending || !cards.VerticalScroll.Visible) return;
-            int lastScrollValue = Math.Max(0, cards.VerticalScroll.Maximum - cards.VerticalScroll.LargeChange + 1);
-            int remaining = lastScrollValue - cards.VerticalScroll.Value;
-            if (remaining > 240) return;
-
-            scrollLoadPending = true;
             hasMorePages = false;
-            if (lastRequestWasPopular) LoadPopular(popularPage + 1, false);
-            else SearchCatalog(searchPage + 1);
         }
 
         private ComboBox AddFilter(TableLayoutPanel grid, int row, string label, string allText, string[] values)
@@ -254,220 +260,20 @@ namespace SerialTVCatalog
             filterPopup.BringToFront();
         }
 
-        private void ConfigureTmdb()
+        private void SearchCatalog(int page = 1)
         {
-            using (var dialog = new TokenDialog(tmdbToken))
-            {
-                if (dialog.ShowDialog(this) != DialogResult.OK) return;
-                tmdbToken = dialog.Token.Trim();
-                TMDbService.SaveToken(tmdbToken);
-                if (tmdbToken.Length > 0) LoadPopular(1, true);
-                status.Text = tmdbToken.Length > 0 ? "TMDB подключен: токен сохранён зашифрованным для этого пользователя." : "Токен TMDB удалён. Доступен только стартовый каталог.";
-            }
-        }
-
-        private int DefaultApiLanguageIndex()
-        {
-            switch (CultureInfo.CurrentUICulture.TwoLetterISOLanguageName)
-            {
-                case "en": return 1;
-                case "es": return 2;
-                case "fr": return 3;
-                case "de": return 4;
-                case "ja": return 5;
-                case "ko": return 6;
-                case "pt": return 7;
-                case "it": return 8;
-                case "zh": return 9;
-                case "fi": return 10;
-                case "sv": return 11;
-                case "pl": return 12;
-                default: return 0;
-            }
-        }
-
-        private string ApiLanguage()
-        {
-            switch (apiLanguageFilter == null ? DefaultApiLanguageIndex() : apiLanguageFilter.SelectedIndex)
-            {
-                case 1: return "en-US";
-                case 2: return "es-ES";
-                case 3: return "fr-FR";
-                case 4: return "de-DE";
-                case 5: return "ja-JP";
-                case 6: return "ko-KR";
-                case 7: return "pt-BR";
-                case 8: return "it-IT";
-                case 9: return "zh-CN";
-                case 10: return "fi-FI";
-                case 11: return "sv-SE";
-                case 12: return "pl-PL";
-                default: return "ru-RU";
-            }
+            hasMorePages = false;
+            scrollLoadPending = false;
+            RenderCards();
+            status.Text = "Локальный поиск: " + cards.Controls.Count + " карточек из " + items.Count;
         }
 
         private void SearchCatalog(int page = 1)
         {
-            if (searching) return;
-            if (String.IsNullOrWhiteSpace(tmdbToken))
-            {
-                MessageBox.Show("Для поиска TMDB добавьте API-токен через кнопку «TMDB API».", "Требуется TMDB", MessageBoxButtons.OK, MessageBoxIcon.Information);
-                return;
-            }
-            if (page == 1)
-            {
-                if (String.IsNullOrWhiteSpace(searchBox.Text))
-                {
-                    MessageBox.Show("Введите название сериала для поиска.", "Поиск", MessageBoxButtons.OK, MessageBoxIcon.Information);
-                    return;
-                }
-                activeSearchQuery = searchBox.Text.Trim();
-                activeSearchLanguage = ApiLanguage();
-                hasMorePages = false;
-                scrollLoadPending = false;
-                lastRequestWasPopular = false;
-            }
-
-            searching = true;
-            apiSearch.Enabled = false;
-            searchBox.Enabled = false;
-            searchPage = page;
-            string query = activeSearchQuery;
-            string token = tmdbToken;
-            string language = activeSearchLanguage;
-            status.Text = "Поиск TMDB · загружаю страницу " + page + " из " + MaxAutomaticPages + "…";
-
-            ThreadPool.QueueUserWorkItem(_ =>
-            {
-                List<Series> found = null;
-                Exception error = null;
-                try { found = TMDbService.Search(query, token, language, page); }
-                catch (Exception ex) { error = ex; }
-                if (IsDisposed) return;
-                BeginInvoke((Action)(() =>
-                {
-                    searching = false;
-                    if (error != null)
-                    {
-                        apiSearch.Enabled = true;
-                        searchBox.Enabled = true;
-                        searchPage = Math.Max(0, page - 1);
-                        scrollLoadPending = false;
-                        hasMorePages = false;
-                        status.Text = "Не удалось выполнить поиск. Проверьте ключ TMDB или интернет.";
-                        MessageBox.Show("Ошибка поиска:\r\n" + error.Message, "Поиск TMDB", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                        CatalogStore.Save(items);
-                        RenderCards();
-                        return;
-                    }
-
-                    if (page == 1 && found.Count > 0) UpdateBackdrop(found[0].Genre);
-                    AddResults(found);
-                    if (found.Count >= 20 && page < MaxAutomaticPages)
-                    {
-                        status.Text = "Найдено " + items.Count + " сериалов, автоматически загружаю следующую страницу…";
-                        SearchCatalog(page + 1);
-                        return;
-                    }
-
-                    apiSearch.Enabled = true;
-                    searchBox.Enabled = true;
-                    hasMorePages = found.Count >= 20;
-                    scrollLoadPending = false;
-                    lastRequestWasPopular = false;
-                    CatalogStore.Save(items);
-                    RenderCards();
-                    status.Text = "Поиск завершён: до " + (page * 20) + " результатов · всего в каталоге: " + items.Count +
-                        (hasMorePages ? " · прокрутите вниз для автозагрузки ещё" : "") + " · язык: " + language;
-                }));
-            });
-        }
-
-        private void LoadPopular(int page, bool showMissingKeyMessage)
-        {
-            if (String.IsNullOrWhiteSpace(tmdbToken))
-            {
-                if (showMissingKeyMessage)
-                    MessageBox.Show("Для автоматической загрузки каталога TMDB добавьте API-токен кнопкой «TMDB API». Без токена доступны только сохранённые карточки.", "Нужен токен TMDB", MessageBoxButtons.OK, MessageBoxIcon.Information);
-                return;
-            }
-            if (searching) return;
-            if (page == 1)
-            {
-                hasMorePages = false;
-                scrollLoadPending = false;
-                if (searchBox != null) searchBox.Clear();
-            }
-            searching = true;
-            apiSearch.Enabled = false;
-            searchBox.Enabled = false;
-            string token = tmdbToken;
-            string language = ApiLanguage();
-            popularPage = page;
-            lastRequestWasPopular = true;
-            if (page == 1)
-            {
-                hasMorePages = false;
-                scrollLoadPending = false;
-            }
-            status.Text = "Автозагрузка популярных сериалов TMDB · страница " + page + " из " + MaxAutomaticPages + "…";
-
-            ThreadPool.QueueUserWorkItem(_ =>
-            {
-                List<Series> found = null;
-                Exception error = null;
-                try { found = TMDbService.Popular(token, language, page); }
-                catch (Exception ex) { error = ex; }
-                if (IsDisposed) return;
-                BeginInvoke((Action)(() =>
-                {
-                    searching = false;
-                    if (error != null)
-                    {
-                        apiSearch.Enabled = true;
-                        searchBox.Enabled = true;
-                        popularPage = Math.Max(0, page - 1);
-                        scrollLoadPending = false;
-                        hasMorePages = false;
-                        lastRequestWasPopular = true;
-                        status.Text = "TMDB не ответил. Проверьте токен и соединение.";
-                        MessageBox.Show("Ошибка TMDB:\r\n" + error.Message, "TMDB", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                        CatalogStore.Save(items);
-                        RenderCards();
-                        return;
-                    }
-
-                    AddResults(found);
-                    if (found.Count >= 20 && page < MaxAutomaticPages)
-                    {
-                        status.Text = "В каталоге " + items.Count + " сериалов — автоматически загружаю ещё…";
-                        LoadPopular(page + 1, false);
-                        return;
-                    }
-
-                    apiSearch.Enabled = true;
-                    searchBox.Enabled = true;
-                    hasMorePages = found.Count >= 20;
-                    scrollLoadPending = false;
-                    lastRequestWasPopular = true;
-                    CatalogStore.Save(items);
-                    RenderCards();
-                    status.Text = "Загружено: " + items.Count + " сериалов · прокрутите вниз для автозагрузки следующей страницы · язык: " + language;
-                }));
-            });
-        }
-
-        private void AddResults(List<Series> found)
-        {
-            foreach (Series result in found)
-            {
-                int index = items.FindIndex(x => (result.TmdbId > 0 && x.TmdbId == result.TmdbId) ||
-                    String.Equals(x.Title, result.Title, StringComparison.OrdinalIgnoreCase) ||
-                    (x.TmdbId == 0 && !String.IsNullOrWhiteSpace(result.OriginalTitle) &&
-                     String.Equals(x.Title, result.OriginalTitle, StringComparison.OrdinalIgnoreCase)));
-                if (index >= 0) items[index] = result;
-                else items.Insert(0, result);
-            }
+            hasMorePages = false;
+            scrollLoadPending = false;
+            RenderCards();
+            status.Text = "Локальный поиск: показано " + cards.Controls.Count + " карточек из " + items.Count;
         }
 
         private NumericUpDown YearControl(int left, int top)
@@ -490,7 +296,6 @@ namespace SerialTVCatalog
             if (cards == null) return;
             int previousScroll = cards.VerticalScroll.Value;
             cards.SuspendLayout();
-            posterControls.Clear();
             cards.Controls.Clear();
             string query = searchBox == null ? "" : searchBox.Text.Trim();
             string genre = genreFilter == null || genreFilter.SelectedIndex <= 0 ? "Все жанры" : genreFilter.Text;
@@ -505,7 +310,7 @@ namespace SerialTVCatalog
                 if (countryFilter.SelectedIndex > 0 && !String.Equals(series.Country, countryFilter.Text, StringComparison.OrdinalIgnoreCase)) continue;
                 if (languageFilter.SelectedIndex > 0 && !String.Equals(series.Language, languageFilter.Text, StringComparison.OrdinalIgnoreCase)) continue;
                 if (typeFilter.SelectedIndex > 0 && !String.Equals(series.Type, typeFilter.Text, StringComparison.OrdinalIgnoreCase)) continue;
-                if (statusFilter.SelectedIndex > 0 && !String.IsNullOrWhiteSpace(series.Status) && !String.Equals(series.Status, statusFilter.Text, StringComparison.OrdinalIgnoreCase)) continue;
+                if (statusFilter.SelectedIndex > 0 && !String.Equals(series.Status, statusFilter.Text, StringComparison.OrdinalIgnoreCase)) continue;
                 if (ratingFilter.SelectedIndex > 0 && series.Rating < (ratingFilter.SelectedIndex + 6)) continue;
                 visible.Add(series);
             }
@@ -513,7 +318,7 @@ namespace SerialTVCatalog
             if (sortFilter.SelectedIndex == 1) visible.Sort((a, b) => String.Compare(a.Title, b.Title, StringComparison.OrdinalIgnoreCase));
             else if (sortFilter.SelectedIndex == 2) visible.Sort((a, b) => b.Year.CompareTo(a.Year));
             else if (sortFilter.SelectedIndex == 3) visible.Sort((a, b) => b.Rating.CompareTo(a.Rating));
-            else visible.Sort((a, b) => b.Popularity.CompareTo(a.Popularity));
+            else visible.Sort((a, b) => String.Compare(a.Title, b.Title, StringComparison.OrdinalIgnoreCase));
 
             foreach (Series series in visible)
             {
@@ -532,18 +337,16 @@ namespace SerialTVCatalog
         private Control CreateCard(Series series)
         {
             string[] palette = palettes.ContainsKey(series.Genre) ? palettes[series.Genre] : palettes["Драма"];
-            var card = new SeriesCardPanel { Width = 224, Height = 310, Margin = new Padding(10), BackColor = Color.FromArgb(31, 34, 50), Cursor = Cursors.Hand };
+            var card = new SeriesCardPanel { Width = 224, Height = 382, Margin = new Padding(10), BackColor = Color.FromArgb(31, 34, 50), Cursor = Cursors.Hand };
             var art = new GradientPanel { Dock = DockStyle.Top, Height = 175, Palette = palette, Cursor = Cursors.Hand };
-            var poster = new PictureBox { Dock = DockStyle.Fill, SizeMode = PictureBoxSizeMode.Zoom, BackColor = Color.Transparent, Cursor = Cursors.Hand };
-            art.Controls.Add(poster);
-            posterControls[series] = poster;
-            if (!String.IsNullOrWhiteSpace(series.Poster)) LoadPosterAsync(series.Poster, poster);
-            else art.Controls.Add(new Label { Text = "▶", Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleCenter, Font = new Font("Segoe UI", 42, FontStyle.Bold), ForeColor = Color.FromArgb(165, Color.White), BackColor = Color.Transparent, Cursor = Cursors.Hand });
+            art.Controls.Add(new Label { Text = "SERIAL\r\n" + series.Title.ToUpperInvariant() + "\r\n" + series.Genre.ToUpperInvariant(), Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleCenter, Font = new Font("Segoe UI", 19, FontStyle.Bold), ForeColor = Color.White, BackColor = Color.Transparent, Cursor = Cursors.Hand });
 
             card.Controls.Add(art);
             card.Controls.Add(new Label { Text = series.Title, Location = new Point(13, 185), Width = 198, Height = 27, Font = new Font("Segoe UI", 11, FontStyle.Bold), ForeColor = Color.White, AutoEllipsis = true, Cursor = Cursors.Hand });
             card.Controls.Add(new Label { Text = series.Genre + "  ·  " + (series.Year == 0 ? "год неизвестен" : series.Year.ToString()), Location = new Point(13, 215), Width = 198, Height = 22, Font = new Font("Segoe UI", 8), ForeColor = Color.LightGray, Cursor = Cursors.Hand });
-            card.Controls.Add(new Label { Text = series.Description, Location = new Point(13, 240), Width = 198, Height = 58, Font = new Font("Segoe UI", 8), ForeColor = Color.Gainsboro, AutoEllipsis = true, Cursor = Cursors.Hand });
+            card.Controls.Add(new Label { Text = String.IsNullOrWhiteSpace(series.Description) ? "Описание не внесено в автономную базу." : series.Description, Location = new Point(13, 240), Width = 198, Height = 48, Font = new Font("Segoe UI", 8), ForeColor = Color.Gainsboro, AutoEllipsis = true, Cursor = Cursors.Hand });
+            card.Controls.Add(new Label { Text = "★ " + (series.Rating > 0 ? series.Rating.ToString("0.0") : "—") + "   ·   " + (series.Seasons > 0 ? series.Seasons + " сез." : "сезоны —"), Location = new Point(13, 291), Width = 198, Height = 22, Font = new Font("Segoe UI", 9, FontStyle.Bold), ForeColor = Color.Gold, Cursor = Cursors.Hand });
+            card.Controls.Add(new Label { Text = String.IsNullOrWhiteSpace(series.Cast) ? "Актёрский состав не указан" : series.Cast, Location = new Point(13, 316), Width = 198, Height = 54, Font = new Font("Segoe UI", 8), ForeColor = Color.Silver, AutoEllipsis = true, Cursor = Cursors.Hand });
 
             EventHandler open = (s, e) => OpenDetails(series);
             EventHandler enter = (s, e) => { card.IsHovered = true; card.BackColor = Color.FromArgb(55, 52, 79); card.Invalidate(); };
@@ -561,33 +364,6 @@ namespace SerialTVCatalog
             foreach (Control child in control.Controls) WireCardControls(child, open, enter, leave);
         }
 
-        private void LoadPosterAsync(string url, PictureBox picture)
-        {
-            ThreadPool.QueueUserWorkItem(_ =>
-            {
-                try
-                {
-                    byte[] bytes = posterCache.GetOrAdd(url, key =>
-                    {
-                        posterDownloads.Wait();
-                        try
-                        {
-                            using (var client = new WebClient()) return client.DownloadData(key);
-                        }
-                        finally { posterDownloads.Release(); }
-                    });
-                    using (var stream = new MemoryStream(bytes))
-                    using (var image = Image.FromStream(stream))
-                    {
-                        var copy = new Bitmap(image);
-                        if (picture.IsDisposed || !picture.IsHandleCreated) { copy.Dispose(); return; }
-                        picture.BeginInvoke((Action)(() => { if (picture.IsDisposed) copy.Dispose(); else picture.Image = copy; }));
-                    }
-                }
-                catch { /* Постер необязателен: остается градиентная обложка. */ }
-            });
-        }
-
         private void UpdateBackdrop(string genre)
         {
             if (backdrop == null) return;
@@ -599,36 +375,8 @@ namespace SerialTVCatalog
         private void OpenDetails(Series series)
         {
             UpdateBackdrop(series.Genre);
-            if (String.IsNullOrWhiteSpace(tmdbToken))
-            {
-                using (var dialog = new DetailsForm(series, new InvalidOperationException("Сначала добавьте TMDB API-токен кнопкой в верхней панели.")))
-                    dialog.ShowDialog(this);
-                return;
-            }
-            status.Text = "Загружаем описание и актерский состав из TMDB…";
-            string token = tmdbToken;
-            string language = ApiLanguage();
-            ThreadPool.QueueUserWorkItem(_ =>
-            {
-                Series detailed = series;
-                Exception error = null;
-                try
-                {
-                    detailed = TMDbService.Enrich(series, token, language);
-                }
-                catch (Exception ex) { error = ex; }
-                if (IsDisposed) return;
-                BeginInvoke((Action)(() =>
-                {
-                    status.Text = "Открыта карточка: " + series.Title;
-                    if (error == null)
-                    {
-                        CatalogStore.Save(items);
-                        RenderCards();
-                    }
-                    using (var dialog = new DetailsForm(detailed, error)) dialog.ShowDialog(this);
-                }));
-            });
+            status.Text = "Локальная карточка: " + series.Title;
+            using (var dialog = new DetailsForm(series, null)) dialog.ShowDialog(this);
         }
 
         private class GradientPanel : Panel
@@ -657,15 +405,12 @@ namespace SerialTVCatalog
 
             public void AnimateTo(string[] palette)
             {
-                startColors = CurrentColors();
-                endColors = new[]
-                {
-                    ColorTranslator.FromHtml(palette[0]),
-                    ColorTranslator.FromHtml(palette[1]),
-                    ColorTranslator.FromHtml(palette[2])
-                };
-                animationFrame = 0;
-                animation.Start();
+                Palette = (string[])palette.Clone();
+                startColors = null;
+                endColors = null;
+                animationFrame = 16;
+                animation.Stop();
+                Invalidate();
             }
 
             private Color[] CurrentColors()
@@ -749,7 +494,8 @@ namespace SerialTVCatalog
                 Controls.Add(new Label
                 {
                     Text = series.Genre + "  ·  " + (series.Year == 0 ? "год неизвестен" : series.Year.ToString()) +
-                           (series.Seasons > 0 ? "  ·  " + series.Seasons + " сезонов" : ""),
+                           (series.Seasons > 0 ? "  ·  " + series.Seasons + " сезонов" : "  ·  сезоны: нет данных") +
+                           (series.Rating > 0 ? "  ·  ★ " + series.Rating.ToString("0.0") : "  ·  ★ рейтинг: нет данных"),
                     Dock = DockStyle.Top, Height = 32, Padding = new Padding(24, 0, 0, 0), ForeColor = Color.LightGray
                 });
                 Controls.Add(new TextBox
@@ -760,7 +506,7 @@ namespace SerialTVCatalog
                 });
                 Controls.Add(new Label
                 {
-                    Text = "АКТЁРСКИЙ СОСТАВ\r\n" + (String.IsNullOrWhiteSpace(series.Cast) ? "Состав появится после получения данных TMDB." : series.Cast),
+                    Text = "АКТЁРСКИЙ СОСТАВ\r\n" + (String.IsNullOrWhiteSpace(series.Cast) ? "Актёрский состав пока не внесён в локальную карточку." : series.Cast),
                     Dock = DockStyle.Top, Height = 115, Padding = new Padding(24, 10, 24, 5), ForeColor = Color.Gainsboro, AutoEllipsis = true
                 });
                 var links = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 60, Padding = new Padding(16, 8, 8, 8), BackColor = Color.FromArgb(20, 23, 37) };
@@ -768,7 +514,7 @@ namespace SerialTVCatalog
                 AddLink(links, "▶ Трейлер", String.IsNullOrWhiteSpace(series.TrailerUrl) ? YouTubeSearch(series.Title) : series.TrailerUrl);
                 AddLink(links, "Wikipedia", String.IsNullOrWhiteSpace(series.WikiUrl) ? Wikipedia(series.Title) : series.WikiUrl);
                 if (!String.IsNullOrWhiteSpace(series.OfficialUrl)) AddLink(links, "Официальный сайт", series.OfficialUrl);
-                if (error != null) links.Controls.Add(new Label { Text = "Для полного описания и актёрского состава нужен TMDB API-токен и доступ к интернету.", AutoSize = true, ForeColor = Color.Silver, Padding = new Padding(5, 10, 0, 0) });
+                if (error != null) links.Controls.Add(new Label { Text = "В локальной карточке заполнены только встроенные сведения.", AutoSize = true, ForeColor = Color.Silver, Padding = new Padding(5, 10, 0, 0) });
                 links.BringToFront();
             }
 
@@ -777,45 +523,6 @@ namespace SerialTVCatalog
                 var link = new LinkLabel { Text = caption, AutoSize = true, LinkColor = Color.FromArgb(170, 155, 255), Padding = new Padding(8, 10, 8, 0), Font = new Font("Segoe UI", 9, FontStyle.Bold) };
                 link.Click += (s, e) => { try { System.Diagnostics.Process.Start(url); } catch { MessageBox.Show("Не удалось открыть ссылку."); } };
                 parent.Controls.Add(link);
-            }
-        }
-
-        private class TokenDialog : Form
-        {
-            private readonly TextBox tokenBox;
-            public string Token => tokenBox.Text;
-
-            public TokenDialog(string existingToken)
-            {
-                Text = "Подключить TMDB";
-                Size = new Size(570, 290);
-                MinimumSize = new Size(520, 270);
-                StartPosition = FormStartPosition.CenterParent;
-                FormBorderStyle = FormBorderStyle.FixedDialog;
-                MaximizeBox = false;
-                BackColor = Color.FromArgb(27, 30, 45);
-                ForeColor = Color.White;
-
-                Controls.Add(new Label
-                {
-                    Text = "Вставьте TMDB API Read Access Token (Bearer) или API Key v3.\r\nТокен хранится локально в зашифрованном виде для вашей учётной записи Windows.",
-                    Left = 20, Top = 20, Width = 510, Height = 58, ForeColor = Color.Gainsboro
-                });
-                tokenBox = new TextBox
-                {
-                    Left = 20, Top = 92, Width = 510, Height = 30, Text = existingToken ?? "",
-                    UseSystemPasswordChar = true, BackColor = Color.FromArgb(44, 48, 66), ForeColor = Color.White
-                };
-                Controls.Add(tokenBox);
-                var show = new CheckBox { Text = "Показать токен", Left = 20, Top = 132, Width = 150, ForeColor = Color.Gainsboro };
-                show.CheckedChanged += (s, e) => tokenBox.UseSystemPasswordChar = !show.Checked;
-                Controls.Add(show);
-                var save = new Button { Text = "Сохранить", Left = 310, Top = 190, Width = 100, Height = 34, DialogResult = DialogResult.OK };
-                var cancel = new Button { Text = "Отмена", Left = 420, Top = 190, Width = 100, Height = 34, DialogResult = DialogResult.Cancel };
-                Controls.Add(save);
-                Controls.Add(cancel);
-                AcceptButton = save;
-                CancelButton = cancel;
             }
         }
 
