@@ -1,10 +1,10 @@
 using System; using System.Collections.Generic; using System.Drawing; using System.Drawing.Drawing2D; using System.IO; using System.Net; using System.Windows.Forms;
 namespace SerialTVCatalog {
- public class MainForm:Form {
+ public partial class MainForm:Form {
   readonly string[] genres={"Драма","Комедия","Триллер","Ужасы","Фантастика","Фэнтези","Детектив","Криминал","Мелодрама","Исторический","Постапокалипсис","Аниме","Документальный","Медицинский","Шпионский"};
   readonly Dictionary<string,string[]> colors=new Dictionary<string,string[]> { {"Драма",new[]{"#1a1a2e","#16213e","#0f3460"}},{"Комедия",new[]{"#ff9a3c","#ffd93d","#6bcb77"}},{"Триллер",new[]{"#0d0d0d","#2b2b2b","#5c1a1a"}},{"Ужасы",new[]{"#000000","#1a0000","#4a0000"}},{"Фантастика",new[]{"#0f0c29","#302b63","#00d4ff"}},{"Фэнтези",new[]{"#2e1a47","#6a2c70","#f9a826"}},{"Детектив",new[]{"#2c3e50","#4b6584","#a5b1c2"}},{"Криминал",new[]{"#1e1e1e","#3d3d3d","#8b0000"}},{"Мелодрама",new[]{"#ff6b9d","#ffa5c3","#ffe0e9"}},{"Исторический",new[]{"#3e2723","#795548","#d7ccc8"}},{"Постапокалипсис",new[]{"#1a1a1a","#4a3f35","#c2a878"}},{"Аниме",new[]{"#ff3c00","#ffcc00","#00c2ff"}},{"Документальный",new[]{"#f5f5f5","#b0bec5","#37474f"}},{"Медицинский",new[]{"#e3f2fd","#90caf9","#1565c0"}},{"Шпионский",new[]{"#0b0b0b","#2f3e46","#84a98c"}}};
   List<Series> items=CatalogStore.Load(); FlowLayoutPanel cards; TextBox search; bool dark=true;
-  public MainForm(){Text="SerialTVCatalog — каталог сериалов"; MinimumSize=new Size(800,560); Size=new Size(1100,760); StartPosition=FormStartPosition.CenterScreen; BackColor=Color.FromArgb(18,21,35); ForeColor=Color.White; Build(); Render(); }
+  public MainForm(){InitializeComponent(); if(System.ComponentModel.LicenseManager.UsageMode==System.ComponentModel.LicenseUsageMode.Designtime)return; MinimumSize=new Size(800,560); BackColor=Color.FromArgb(18,21,35); ForeColor=Color.White; Build(); Render(); }
   void Build(){var head=new Panel{Dock=DockStyle.Top,Height=106,Padding=new Padding(22,12,22,10),BackColor=Color.FromArgb(21,25,43)}; Controls.Add(head);
    var title=new Label{Text="SERIAL  /  TV CATALOG",Font=new Font("Segoe UI",17,FontStyle.Bold),AutoSize=true,Location=new Point(20,12),ForeColor=Color.White};head.Controls.Add(title);
    var sub=new Label{Text="Твоя личная коллекция сериалов",Font=new Font("Segoe UI",9),AutoSize=true,Location=new Point(22,49),ForeColor=Color.LightGray};head.Controls.Add(sub);
