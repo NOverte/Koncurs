@@ -1,0 +1,324 @@
+html{
+  background-image: url(https://mir-s3-cdn-cf.behance.net/project_modules/fs/9b5a70102412403.5f62a198d1716.png);
+  background-attachment: fixed;
+  background-size: cover;
+  background-repeat: no-repeat;
+}
+
+h3{
+  padding: 35px;
+}
+header{
+  
+  padding: 10px;
+}
+#n16{
+  background-image: url(https://virtus-img.cdnvideo.ru/images/as-is/plain/b3/b3b95a6ced1bc9b2478e0dd989a6746b.jpg@jpg);
+    background-attachment: fixed;
+  background-size: cover;
+  background-repeat: no-repeat;
+}
+#n17{
+  background-image: url(https://w.forfun.com/fetch/77/77505f423ccb87bf668a31bdf68ca6be.jpeg);
+    background-attachment: fixed;
+  background-size: cover;
+  background-repeat: no-repeat;
+  color: white;
+}
+#n18{
+  background-image: url(https://7fon.club/pics/uploads/posts/2023-04/1680526881_7fon-club-p-valorant-4.png);
+    background-attachment: fixed;
+  background-size: cover;
+  background-repeat: no-repeat;
+  color: white;
+}
+#n19{
+  background-image: url(https://get.wallhere.com/photo/Neon-Valorant-neon-Valorant-misteriodana-video-game-girls-2106363.jpg);
+    background-attachment: fixed;
+  background-size: cover;
+  background-repeat: no-repeat;
+  color: white;
+}
+#n20{
+  background-image: url(https://4kwallpapers.com/images/wallpapers/fade-valorant-2022-games-dark-background-1680x1050-7919.png);
+    background-attachment: fixed;
+  background-size: cover;
+  background-repeat: no-repeat;
+  color: white;
+}
+html{
+  background-image: url(https://mir-s3-cdn-cf.behance.net/project_modules/fs/9b5a70102412403.5f62a198d1716.png);
+  background-attachment: fixed;
+  background-size: cover;
+  background-repeat: no-repeat;
+}
+
+h3{
+  padding: 35px;
+}
+header{
+  padding: 10px;
+}
+.post {
+  background-color: gray;
+  padding: 20px;
+  border-radius: 10px;
+  margin-bottom: 20px;
+  display: flex;
+  transition: all 0.5s ease;
+  box-shadow: 0 4px 8px rgba(0, 0, 0, 0.2);
+}
+
+.post:hover {
+  box-shadow: 0 12px 24px rgba(0, 0, 0, 0.3);
+}
+
+.footer-columns {
+  display: flex;
+}
+main center img {
+  transition: all 0.4s cubic-bezier(0.68, -0.6, 0.32, 1.6);
+  transform-origin: center;
+  will-change: transform, filter;
+}
+
+main center img:hover {
+  transform: scale(1.08) rotate(-8deg);
+  filter: drop-shadow(0 0 12px rgba(255, 255, 255, 0.8));
+}
+
+.footer-columns {
+  display: flex;
+  background-color: rgba(224, 224, 224, 0.9);
+  padding: 20px;
+  border-radius: 10px;
+  margin-bottom: 20px;
+  backdrop-filter: blur(4px);
+}
+
+.footer-column {
+  flex: 50%;
+  margin: 20px;
+}
+#menu1{
+position: relative;
+display: block;
+width: 100%;
+height: auto;
+z-index: 10;
+}
+#menu1 ul{
+position: relative;
+display: block;
+margin: 0px;
+padding: 0px;
+width: 100%;
+height: auto;
+list-style: none;
+}
+#menu1 > ul::after{
+display: block;
+width: 100%;
+height: 0px;
+clear: both;
+content: " ";
+}
+#menu1 ul li{
+position: relative;
+display: block;
+  float: left;
+width: auto;
+height: auto;
+}
+#menu1 ul li a{
+display: block;
+padding: 9px 25px 0px 25px;
+font-size: 14px;
+line-height: 1.3em;
+text-decoration: none;
+font-weight: bold;
+text-transform: uppercase;
+height: 36px;
+box-sizing: border-box;
+color: black;
+}
+#menu1 ul li ul{
+position: absolute;
+top: 36px;
+left: 0px;
+display: none;
+width: 200px;
+  background: white;
+}
+#menu1 ul li:hover ul{
+display: block;
+}
+#menu1 ul li ul li{
+  float: none;
+width: 100%;
+}
+#menu1 ul li ul li a{
+display: block;
+text-transform: none;
+height: auto;
+padding: 7px 25px;
+width: 100%;
+box-sizing: border-box;
+border-top: 0px solid #ffffff;
+color: black;
+}
+#menu1 ul li ul li:first-child a{
+border-top: 0px;
+}
+
+#n8 {
+  background-image: url(https://i.pinimg.com/originals/4b/f1/4f/4bf14f4a3b53a31a234dfe81c4d82438.jpg);
+  background-attachment: fixed;
+  background-size: cover;
+  background-repeat: no-repeat;
+  color: white;
+  position: relative;
+}
+
+#n8::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background: rgba(0, 0, 0, 0.5);
+  transition: all 0.5s ease;
+}
+
+#n8:hover::before {
+  background: rgba(0, 0, 0, 0.3);
+}
+
+#n8 h2 {
+  position: relative;
+  transition: all 0.3s ease;
+  text-shadow: 0 2px 4px rgba(0, 0, 0, 0.5);
+}
+
+#n8:hover h2 {
+  transform: scale(0.9485);
+  text-shadow: 0 4px 8px rgba(0, 0, 0, 0.7);
+}
+
+#n8 h3 {
+  position: relative;
+  transition: all 0.4s ease;
+  opacity: 0.9;
+}
+
+#n8:hover h3 {
+  opacity: 1;
+  transform: translateX(5px);
+}
+
+#n8 h3 a {
+  color: #ff4655;
+  text-decoration: none;
+  transition: all 0.3s ease;
+  display: inline-block;
+}
+
+#n8 h3 a:hover {
+  color: #fff;
+  transform: translateX(10px);
+}
+h1, h2, h3{
+	font-family: 'Pacifico', cursive;
+}
+
+#n::before, #n1::before, #n2::before, #n3::before, 
+#n4::before, #n5::before, #n6::before, #n7::before, 
+#n8::before, #n9::before, #n10::before, #n11::before, 
+#n12::before, #n13::before, #n14::before, #n15::before, 
+#n16::before, #n17::before, #n18::before, #n19::before, 
+#n20::before, #n21::before, #n22::before, #n23::before,
+#n24::before {
+  content: '';
+  transition: all 0.5s ease;
+}
+
+#n:hover::before, #n1:hover::before, #n2:hover::before, #n3:hover::before, 
+#n4:hover::before, #n5:hover::before, #n6:hover::before, #n7:hover::before, 
+#n8:hover::before, #n9:hover::before, #n10:hover::before, #n11:hover::before, 
+#n12:hover::before, #n13:hover::before, #n14:hover::before, #n15:hover::before, 
+#n16:hover::before, #n17:hover::before, #n18:hover::before, #n19:hover::before, 
+#n20:hover::before, #n21:hover::before, #n22:hover::before, #n23:hover::before,
+#n24:hover::before {
+  background: rgba(0, 0, 0, 0.3);
+}
+
+#n h2, #n1 h2, #n2 h2, #n3 h2, 
+#n4 h2, #n5 h2, #n6 h2, #n7 h2, 
+#n8 h2, #n9 h2, #n10 h2, #n11 h2, 
+#n12 h2, #n13 h2, #n14 h2, #n15 h2, 
+#n16 h2, #n17 h2, #n18 h2, #n19 h2, 
+#n20 h2, #n21 h2, #n22 h2, #n23 h2,
+#n24 h2 {
+  position: relative;
+  transition: all 0.3s ease;
+  text-shadow: 0 2px 4px rgba(0, 0, 0, 0.5);
+}
+
+#n:hover h2, #n1:hover h2, #n2:hover h2, #n3:hover h2, 
+#n4:hover h2, #n5:hover h2, #n6:hover h2, #n7:hover h2, 
+#n8:hover h2, #n9:hover h2, #n10:hover h2, #n11:hover h2, 
+#n12:hover h2, #n13:hover h2, #n14:hover h2, #n15:hover h2, 
+#n16:hover h2, #n17:hover h2, #n18:hover h2, #n19:hover h2, 
+#n20:hover h2, #n21:hover h2, #n22:hover h2, #n23:hover h2,
+#n24:hover h2 {
+  transform: scale(0.9485);
+  text-shadow: 0 4px 8px rgba(0, 0, 0, 0.7);
+}
+
+#n h3, #n1 h3, #n2 h3, #n3 h3, 
+#n4 h3, #n5 h3, #n6 h3, #n7 h3, 
+#n8 h3, #n9 h3, #n10 h3, #n11 h3, 
+#n12 h3, #n13 h3, #n14 h3, #n15 h3, 
+#n16 h3, #n17 h3, #n18 h3, #n19 h3, 
+#n20 h3, #n21 h3, #n22 h3, #n23 h3,
+#n24 h3 {
+  position: relative;
+  transition: all 0.4s ease;
+  opacity: 0.9;
+}
+
+#n:hover h3, #n1:hover h3, #n2:hover h3, #n3:hover h3, 
+#n4:hover h3, #n5:hover h3, #n6:hover h3, #n7:hover h3, 
+#n8:hover h3, #n9:hover h3, #n10:hover h3, #n11:hover h3, 
+#n12:hover h3, #n13:hover h3, #n14:hover h3, #n15:hover h3, 
+#n16:hover h3, #n17:hover h3, #n18:hover h3, #n19:hover h3, 
+#n20:hover h3, #n21:hover h3, #n22:hover h3, #n23:hover h3,
+#n24:hover h3 {
+  opacity: 1;
+  transform: translateX(5px);
+}
+
+#n h3 a, #n1 h3 a, #n2 h3 a, #n3 h3 a, 
+#n4 h3 a, #n5 h3 a, #n6 h3 a, #n7 h3 a, 
+#n8 h3 a, #n9 h3 a, #n10 h3 a, #n11 h3 a, 
+#n12 h3 a, #n13 h3 a, #n14 h3 a, #n15 h3 a, 
+#n16 h3 a, #n17 h3 a, #n18 h3 a, #n19 h3 a, 
+#n20 h3 a, #n21 h3 a, #n22 h3 a, #n23 h3 a,
+#n24 h3 a {
+  color: #ff4655;
+  text-decoration: none;
+  transition: all 0.3s ease;
+  display: inline-block;
+}
+
+#n h3 a:hover, #n1 h3 a:hover, #n2 h3 a:hover, #n3 h3 a:hover, 
+#n4 h3 a:hover, #n5 h3 a:hover, #n6 h3 a:hover, #n7 h3 a:hover, 
+#n8 h3 a:hover, #n9 h3 a:hover, #n10 h3 a:hover, #n11 h3 a:hover, 
+#n12 h3 a:hover, #n13 h3 a:hover, #n14 h3 a:hover, #n15 h3 a:hover, 
+#n16 h3 a:hover, #n17 h3 a:hover, #n18 h3 a:hover, #n19 h3 a:hover, 
+#n20 h3 a:hover, #n21 h3 a:hover, #n22 h3 a:hover, #n23 h3 a:hover,
+#n24 h3 a:hover {
+  color: #fff;
+  transform: translateX(10px);
+}
