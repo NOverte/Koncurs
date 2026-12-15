@@ -36,9 +36,10 @@ namespace SerialTVCatalog
         private static string SettingsPath => Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "SerialTVCatalog", "tmdb-token.dat");
 
-        public static List<Series> Search(string query, string token)
+        public static List<Series> Search(string query, string token, string language, int page = 1)
         {
-            string url = ApiRoot + "/search/tv?query=" + Uri.EscapeDataString(query) + "&language=ru-RU";
+            string url = ApiRoot + "/search/tv?query=" + Uri.EscapeDataString(query) +
+                "&language=" + Uri.EscapeDataString(language) + "&page=" + page;
             object[] rows = Get(url, token)["results"] as object[] ?? new object[0];
             var results = new List<Series>();
             foreach (object row in rows)
@@ -49,11 +50,24 @@ namespace SerialTVCatalog
             return results;
         }
 
-        public static Series Enrich(Series series, string token)
+        public static List<Series> Popular(string token, string language, int page)
+        {
+            string url = ApiRoot + "/tv/popular?language=" + Uri.EscapeDataString(language) + "&page=" + page;
+            object[] rows = Get(url, token)["results"] as object[] ?? new object[0];
+            var results = new List<Series>();
+            foreach (object row in rows)
+            {
+                var data = row as Dictionary<string, object>;
+                if (data != null) results.Add(ToSeries(data));
+            }
+            return results;
+        }
+
+        public static Series Enrich(Series series, string token, string language)
         {
             if (series.TmdbId <= 0)
             {
-                foreach (Series match in Search(series.Title, token))
+                foreach (Series match in Search(series.Title, token, language))
                 {
                     if (String.Equals(match.Title, series.Title, StringComparison.OrdinalIgnoreCase))
                     {
@@ -68,7 +82,7 @@ namespace SerialTVCatalog
             }
             if (series.TmdbId <= 0) return series;
 
-            var details = Get(ApiRoot + "/tv/" + series.TmdbId + "?language=ru-RU&append_to_response=credits,videos", token);
+            var details = Get(ApiRoot + "/tv/" + series.TmdbId + "?language=" + Uri.EscapeDataString(language) + "&append_to_response=credits,videos", token);
             string overview = Text(details, "overview");
             if (!String.IsNullOrWhiteSpace(overview)) series.Description = overview;
             series.Seasons = Number(details, "number_of_seasons");
