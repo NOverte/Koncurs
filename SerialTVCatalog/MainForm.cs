@@ -70,6 +70,10 @@ namespace SerialTVCatalog
         private const int MaxAutomaticPages = 5;
         private string activeSearchQuery;
         private string activeSearchLanguage;
+        private int popularPage;
+        private bool lastRequestWasPopular;
+        private bool hasMorePages;
+        private bool scrollLoadPending;
 
         public MainForm()
         {
@@ -146,6 +150,7 @@ namespace SerialTVCatalog
                 BackColor = Color.Transparent, FlowDirection = FlowDirection.LeftToRight
             };
             backdrop.Controls.Add(cards);
+            cards.Scroll += (s, e) => LoadNextPageWhenNeeded();
             BuildFilterPopup();
         }
 
@@ -201,6 +206,18 @@ namespace SerialTVCatalog
                 combo.SelectedIndexChanged += (s, e) => RenderCards();
             fromYear.ValueChanged += (s, e) => RenderCards();
             toYear.ValueChanged += (s, e) => RenderCards();
+        }
+
+        private void LoadNextPageWhenNeeded()
+        {
+            if (cards == null || searching || !hasMorePages || scrollLoadPending || !cards.VerticalScroll.Visible) return;
+            int remaining = cards.DisplayRectangle.Height - cards.VerticalScroll.Value - cards.ClientSize.Height;
+            if (remaining > 260) return;
+
+            scrollLoadPending = true;
+            hasMorePages = false;
+            if (lastRequestWasPopular) LoadPopular(popularPage + 1, false);
+            else SearchCatalog(searchPage + 1);
         }
 
         private ComboBox AddFilter(TableLayoutPanel grid, int row, string label, string allText, string[] values)
@@ -298,6 +315,9 @@ namespace SerialTVCatalog
                 }
                 activeSearchQuery = searchBox.Text.Trim();
                 activeSearchLanguage = ApiLanguage();
+                hasMorePages = false;
+                scrollLoadPending = false;
+                lastRequestWasPopular = false;
             }
 
             searching = true;
@@ -323,6 +343,9 @@ namespace SerialTVCatalog
                     {
                         apiSearch.Enabled = true;
                         searchBox.Enabled = true;
+                        searchPage = Math.Max(0, page - 1);
+                        scrollLoadPending = false;
+                        hasMorePages = false;
                         status.Text = "Не удалось выполнить поиск. Проверьте ключ TMDB или интернет.";
                         MessageBox.Show("Ошибка поиска:\r\n" + error.Message, "Поиск TMDB", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                         CatalogStore.Save(items);
@@ -341,9 +364,13 @@ namespace SerialTVCatalog
 
                     apiSearch.Enabled = true;
                     searchBox.Enabled = true;
+                    hasMorePages = found.Count >= 20;
+                    scrollLoadPending = false;
+                    lastRequestWasPopular = false;
                     CatalogStore.Save(items);
                     RenderCards();
-                    status.Text = "Поиск завершён: получено до " + (page * 20) + " результатов · всего в каталоге: " + items.Count + " · язык: " + language;
+                    status.Text = "Поиск завершён: до " + (page * 20) + " результатов · всего в каталоге: " + items.Count +
+                        (hasMorePages ? " · прокрутите вниз для автозагрузки ещё" : "") + " · язык: " + language;
                 }));
             });
         }
@@ -357,12 +384,24 @@ namespace SerialTVCatalog
                 return;
             }
             if (searching) return;
-            if (page == 1 && searchBox != null) searchBox.Clear();
+            if (page == 1)
+            {
+                hasMorePages = false;
+                scrollLoadPending = false;
+                if (searchBox != null) searchBox.Clear();
+            }
             searching = true;
             apiSearch.Enabled = false;
             searchBox.Enabled = false;
             string token = tmdbToken;
             string language = ApiLanguage();
+            popularPage = page;
+            lastRequestWasPopular = true;
+            if (page == 1)
+            {
+                hasMorePages = false;
+                scrollLoadPending = false;
+            }
             status.Text = "Автозагрузка популярных сериалов TMDB · страница " + page + " из " + MaxAutomaticPages + "…";
 
             ThreadPool.QueueUserWorkItem(_ =>
@@ -379,6 +418,10 @@ namespace SerialTVCatalog
                     {
                         apiSearch.Enabled = true;
                         searchBox.Enabled = true;
+                        popularPage = Math.Max(0, page - 1);
+                        scrollLoadPending = false;
+                        hasMorePages = false;
+                        lastRequestWasPopular = true;
                         status.Text = "TMDB не ответил. Проверьте токен и соединение.";
                         MessageBox.Show("Ошибка TMDB:\r\n" + error.Message, "TMDB", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                         CatalogStore.Save(items);
@@ -396,9 +439,12 @@ namespace SerialTVCatalog
 
                     apiSearch.Enabled = true;
                     searchBox.Enabled = true;
+                    hasMorePages = found.Count >= 20;
+                    scrollLoadPending = false;
+                    lastRequestWasPopular = true;
                     CatalogStore.Save(items);
                     RenderCards();
-                    status.Text = "Автозагрузка завершена: " + items.Count + " сериалов в каталоге · язык: " + language;
+                    status.Text = "Загружено: " + items.Count + " сериалов · прокрутите вниз для автозагрузки следующей страницы · язык: " + language;
                 }));
             });
         }
@@ -434,6 +480,7 @@ namespace SerialTVCatalog
         private void RenderCards()
         {
             if (cards == null) return;
+            int previousScroll = cards.VerticalScroll.Value;
             cards.SuspendLayout();
             posterControls.Clear();
             cards.Controls.Clear();
@@ -466,6 +513,11 @@ namespace SerialTVCatalog
                 count++;
             }
             cards.ResumeLayout();
+            if (previousScroll > 0 && cards.VerticalScroll.Visible)
+            {
+                int maxScroll = Math.Max(0, cards.VerticalScroll.Maximum - cards.VerticalScroll.LargeChange + 1);
+                cards.VerticalScroll.Value = Math.Min(previousScroll, maxScroll);
+            }
             status.Text = "Показано: " + count + " из " + items.Count + "  ·  фильтры можно комбинировать";
         }
 
