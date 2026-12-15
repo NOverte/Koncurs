@@ -41,6 +41,7 @@ namespace SerialTVCatalog
         private const int EmSetCueBanner = 0x1501;
 
         private readonly List<Series> items = CatalogStore.Load();
+        private readonly Dictionary<Series, PictureBox> posterControls = new Dictionary<Series, PictureBox>();
         private FlowLayoutPanel cards;
         private TextBox searchBox;
         private ComboBox genreFilter;
@@ -55,6 +56,10 @@ namespace SerialTVCatalog
         private Label status;
         private GradientPanel backdrop;
         private Button apiSearch;
+        private Button filterButton;
+        private Form filterPopup;
+        private string tmdbToken;
+        private Point? lastFilterLocation;
         private bool searching;
 
         public MainForm()
@@ -62,8 +67,10 @@ namespace SerialTVCatalog
             InitializeComponent();
             if (System.ComponentModel.LicenseManager.UsageMode == System.ComponentModel.LicenseUsageMode.Designtime) return;
             MinimumSize = new Size(900, 620);
+            tmdbToken = TMDbService.LoadToken();
             BuildInterface();
             RenderCards();
+            LoadInitialPosters();
         }
 
         private void BuildInterface()
@@ -72,90 +79,255 @@ namespace SerialTVCatalog
             BackColor = Color.FromArgb(18, 21, 35);
             ForeColor = Color.White;
 
-            var header = new Panel { Dock = DockStyle.Top, Height = 88, BackColor = Color.FromArgb(18, 21, 35) };
-            Controls.Add(header);
+            var layout = new TableLayoutPanel
+            {
+                Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 4,
+                BackColor = Color.FromArgb(18, 21, 35), Margin = Padding.Empty
+            };
+            layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 54));
+            layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 88));
+            layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+            layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 26));
+            Controls.Add(layout);
+
+            var toolbar = new Panel { Dock = DockStyle.Fill, BackColor = Color.FromArgb(24, 28, 45), Padding = new Padding(18, 8, 12, 6) };
+            layout.Controls.Add(toolbar, 0, 0);
+            searchBox = new TextBox { Location = new Point(4, 9), Width = 280, Height = 30, Font = new Font("Segoe UI", 10) };
+            searchBox.HandleCreated += (s, e) => SendMessage(searchBox.Handle, EmSetCueBanner, IntPtr.Zero, "Название сериала…");
+            searchBox.TextChanged += (s, e) => RenderCards();
+            searchBox.KeyDown += (s, e) => { if (e.KeyCode == Keys.Enter) SearchCatalog(); };
+            toolbar.Controls.Add(searchBox);
+
+            apiSearch = MakeButton("Найти", 294, 7, 82);
+            apiSearch.Click += (s, e) => SearchCatalog();
+            toolbar.Controls.Add(apiSearch);
+            filterButton = MakeButton("Фильтры ▾", 388, 7, 112);
+            filterButton.Click += (s, e) => ToggleFilters();
+            toolbar.Controls.Add(filterButton);
+            var tokenButton = MakeButton("TMDB API", 512, 7, 110);
+            tokenButton.Click += (s, e) => ConfigureTmdb();
+            toolbar.Controls.Add(tokenButton);
+
+            var header = new Panel { Dock = DockStyle.Fill, BackColor = Color.FromArgb(18, 21, 35), Padding = new Padding(22, 10, 20, 6) };
+            layout.Controls.Add(header, 0, 1);
             header.Controls.Add(new Label
             {
-                Text = "SERIAL  /  TV CATALOG", AutoSize = true, Location = new Point(22, 13),
+                Text = "SERIAL  /  TV CATALOG", AutoSize = true, Location = new Point(4, 8),
                 Font = new Font("Segoe UI", 18, FontStyle.Bold), ForeColor = Color.White
             });
             header.Controls.Add(new Label
             {
-                Text = "Каталог сериалов  ·  данные TVMaze", AutoSize = true, Location = new Point(24, 51),
+                Text = "Каталог сериалов  ·  готовые карточки  ·  TMDB / TVMaze", AutoSize = true, Location = new Point(6, 47),
                 Font = new Font("Segoe UI", 9), ForeColor = Color.LightGray
             });
 
-            var filterBar = new Panel { Dock = DockStyle.Top, Height = 112, Padding = new Padding(18, 8, 18, 8), BackColor = Color.FromArgb(24, 28, 45) };
-            Controls.Add(filterBar);
-
-            searchBox = new TextBox { Location = new Point(14, 10), Width = 210, Height = 29, Font = new Font("Segoe UI", 10) };
-            searchBox.HandleCreated += (s, e) => SendMessage(searchBox.Handle, EmSetCueBanner, IntPtr.Zero, "Название сериала…");
-            searchBox.TextChanged += (s, e) => RenderCards();
-            filterBar.Controls.Add(searchBox);
-            apiSearch = MakeButton("Найти", 230, 8, 82);
-            apiSearch.Click += (s, e) => SearchTvMaze();
-            filterBar.Controls.Add(apiSearch);
-
-            genreFilter = FilterCombo(filterBar, 320, 10, 145, "Все жанры", genres);
-            genreFilter.SelectedIndexChanged += (s, e) =>
+            status = new Label
             {
-                UpdateBackdrop(genreFilter.SelectedIndex == 0 ? null : genreFilter.Text);
-                RenderCards();
+                Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, Padding = new Padding(14, 0, 0, 0),
+                ForeColor = Color.Silver, BackColor = Color.FromArgb(18, 21, 35)
             };
-            countryFilter = FilterCombo(filterBar, 473, 10, 130, "Все страны", new[] { "United States", "United Kingdom", "Canada", "Australia", "Japan", "South Korea", "France", "Germany", "Не указана" });
-            languageFilter = FilterCombo(filterBar, 611, 10, 120, "Все языки", new[] { "English", "Japanese", "Korean", "French", "German", "Spanish", "Russian" });
-            typeFilter = FilterCombo(filterBar, 739, 10, 115, "Все типы", new[] { "Scripted", "Animation", "Documentary", "Reality", "Talk Show", "News", "Sports" });
-            statusFilter = FilterCombo(filterBar, 862, 10, 112, "Любой статус", new[] { "Running", "Ended", "To Be Determined", "In Development" });
+            layout.Controls.Add(status, 0, 3);
 
-            filterBar.Controls.Add(new Label { Text = "Год выпуска", AutoSize = true, Location = new Point(15, 64), ForeColor = Color.Gainsboro });
-            fromYear = YearControl(95, 57);
-            fromYear.Value = 1900;
-            filterBar.Controls.Add(fromYear);
-            filterBar.Controls.Add(new Label { Text = "—", AutoSize = true, Location = new Point(182, 63), ForeColor = Color.Gainsboro });
-            toYear = YearControl(201, 57);
-            toYear.Value = DateTime.Now.Year;
-            filterBar.Controls.Add(toYear);
-
-            ratingFilter = FilterCombo(filterBar, 300, 57, 125, "Любой рейтинг", new[] { "7+", "8+", "9+" });
-            sortFilter = FilterCombo(filterBar, 438, 57, 174, "Сначала популярные", new[] { "По названию", "Сначала новые", "По рейтингу" });
-            foreach (ComboBox filter in new[] { countryFilter, languageFilter, typeFilter, statusFilter, ratingFilter, sortFilter })
-                filter.SelectedIndexChanged += (s, e) => RenderCards();
-            fromYear.ValueChanged += (s, e) => RenderCards();
-            toYear.ValueChanged += (s, e) => RenderCards();
-
-            status = new Label { Dock = DockStyle.Bottom, Height = 26, TextAlign = ContentAlignment.MiddleLeft, Padding = new Padding(14, 0, 0, 0), ForeColor = Color.Silver, BackColor = Color.FromArgb(18, 21, 35) };
-            Controls.Add(status);
             backdrop = new GradientPanel { Dock = DockStyle.Fill, Palette = palettes["Драма"] };
-            Controls.Add(backdrop);
+            layout.Controls.Add(backdrop, 0, 2);
             cards = new FlowLayoutPanel
             {
                 Dock = DockStyle.Fill, AutoScroll = true, WrapContents = true, Padding = new Padding(20),
                 BackColor = Color.Transparent, FlowDirection = FlowDirection.LeftToRight
             };
             backdrop.Controls.Add(cards);
+            BuildFilterPopup();
+        }
 
-            status.BringToFront();
-            filterBar.BringToFront();
-            header.BringToFront();
+        private void BuildFilterPopup()
+        {
+            filterPopup = new Form
+            {
+                Text = "Фильтры — перетащите окно за заголовок", FormBorderStyle = FormBorderStyle.SizableToolWindow,
+                StartPosition = FormStartPosition.Manual, Size = new Size(560, 355), MinimumSize = new Size(500, 330),
+                BackColor = Color.FromArgb(29, 33, 51), ForeColor = Color.White, ShowInTaskbar = false
+            };
+            filterPopup.FormClosing += (s, e) => { lastFilterLocation = filterPopup.Location; e.Cancel = true; filterPopup.Hide(); };
+            filterPopup.Move += (s, e) => lastFilterLocation = filterPopup.Location;
+
+            var grid = new TableLayoutPanel
+            {
+                Dock = DockStyle.Fill, Padding = new Padding(16), ColumnCount = 2, RowCount = 8,
+                BackColor = Color.FromArgb(29, 33, 51)
+            };
+            grid.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 130));
+            grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+            for (int i = 0; i < 8; i++) grid.RowStyles.Add(new RowStyle(SizeType.Percent, 12.5f));
+            filterPopup.Controls.Add(grid);
+
+            genreFilter = AddFilter(grid, 0, "Жанр", "Все жанры", genres);
+            countryFilter = AddFilter(grid, 1, "Страна", "Все страны", new[] { "United States", "United Kingdom", "Canada", "Australia", "Japan", "South Korea", "France", "Germany", "Не указана" });
+            languageFilter = AddFilter(grid, 2, "Язык", "Все языки", new[] { "English", "Japanese", "Korean", "French", "German", "Spanish", "Russian" });
+            typeFilter = AddFilter(grid, 3, "Тип", "Все типы", new[] { "Scripted", "Animation", "Documentary", "Reality", "Talk Show", "News", "Sports" });
+            statusFilter = AddFilter(grid, 4, "Статус", "Любой статус", new[] { "Running", "Ended", "To Be Determined", "In Development" });
+            ratingFilter = AddFilter(grid, 5, "Рейтинг",  "Любой рейтинг", new[] { "7+", "8+", "9+" });
+
+            var years = new FlowLayoutPanel { Dock = DockStyle.Fill, WrapContents = false, FlowDirection = FlowDirection.LeftToRight, BackColor = Color.Transparent, Padding = new Padding(0, 4, 0, 0) };
+            years.Controls.Add(new Label { Text = "Год с", AutoSize = true, ForeColor = Color.Gainsboro, Padding = new Padding(0, 6, 4, 0) });
+            fromYear = YearControl(0, 0);
+            fromYear.Value = 1900;
+            years.Controls.Add(fromYear);
+            years.Controls.Add(new Label { Text = "по", AutoSize = true, ForeColor = Color.Gainsboro, Padding = new Padding(5, 6, 4, 0) });
+            toYear = YearControl(0, 0);
+            toYear.Value = DateTime.Now.Year;
+            years.Controls.Add(toYear);
+            grid.Controls.Add(new Label { Text = "Год выпуска", AutoSize = true, ForeColor = Color.Gainsboro, TextAlign = ContentAlignment.MiddleLeft }, 0, 6);
+            grid.Controls.Add(years, 1, 6);
+
+            sortFilter = AddFilter(grid, 7, "Сортировка", "Сначала популярные", new[] { "По названию", "Сначала новые", "По рейтингу" });
+            foreach (ComboBox combo in new[] { genreFilter, countryFilter, languageFilter, typeFilter, statusFilter, ratingFilter, sortFilter })
+                combo.SelectedIndexChanged += (s, e) => { if (combo == genreFilter) UpdateBackdrop(combo.SelectedIndex == 0 ? null : combo.Text); RenderCards(); };
+            fromYear.ValueChanged += (s, e) => RenderCards();
+            toYear.ValueChanged += (s, e) => RenderCards();
+        }
+
+        private ComboBox AddFilter(TableLayoutPanel grid, int row, string label, string allText, string[] values)
+        {
+            grid.RowCount = Math.Max(grid.RowCount, row + 1);
+            var caption = new Label { Text = label, AutoSize = true, ForeColor = Color.Gainsboro, TextAlign = ContentAlignment.MiddleLeft, Dock = DockStyle.Fill };
+            var combo = new ComboBox { Dock = DockStyle.Fill, DropDownStyle = ComboBoxStyle.DropDownList, Font = new Font("Segoe UI", 9) };
+            combo.Items.Add(allText);
+            combo.Items.AddRange(values);
+            combo.SelectedIndex = 0;
+            grid.Controls.Add(caption, 0, row);
+            grid.Controls.Add(combo, 1, row);
+            return combo;
+        }
+
+        private void ToggleFilters()
+        {
+            if (filterPopup.Visible) { filterPopup.Hide(); return; }
+            if (lastFilterLocation.HasValue) filterPopup.Location = lastFilterLocation.Value;
+            else
+            {
+                Point screen = filterButton.PointToScreen(new Point(0, filterButton.Height));
+                filterPopup.Location = new Point(Math.Max(0, Math.Min(screen.X, Screen.FromControl(this).WorkingArea.Right - filterPopup.Width)), screen.Y + 8);
+            }
+            filterPopup.Show(this);
+            filterPopup.BringToFront();
+        }
+
+        private void ConfigureTmdb()
+        {
+            using (var dialog = new TokenDialog(tmdbToken))
+            {
+                if (dialog.ShowDialog(this) != DialogResult.OK) return;
+                tmdbToken = dialog.Token.Trim();
+                TMDbService.SaveToken(tmdbToken);
+                if (tmdbToken.Length > 0) LoadInitialPosters(true);
+                status.Text = tmdbToken.Length > 0 ? "TMDB подключен: токен сохранён зашифрованным для этого пользователя." : "TMDB-токен удалён. Поиск остаётся доступен через TVMaze.";
+            }
+        }
+
+        private void SearchCatalog()
+        {
+            if (String.IsNullOrWhiteSpace(searchBox.Text))
+            {
+                MessageBox.Show("Введите название сериала для поиска.", "Поиск", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+            if (searching) return;
+            searching = true;
+            apiSearch.Enabled = false;
+            string query = searchBox.Text.Trim();
+            status.Text = tmdbToken.Length > 0 ? "Ищем в TMDB…" : "Ищем в TVMaze…";
+            ThreadPool.QueueUserWorkItem(_ =>
+            {
+                List<Series> found = null;
+                Exception error = null;
+                try { found = tmdbToken.Length > 0 ? TMDbService.Search(query, tmdbToken) : TVMazeService.Search(query); }
+                catch (Exception ex) { error = ex; }
+                if (IsDisposed) return;
+                BeginInvoke((Action)(() =>
+                {
+                    searching = false;
+                    apiSearch.Enabled = true;
+                    if (error != null)
+                    {
+                        status.Text = "Не удалось выполнить поиск. Проверьте ключ TMDB или интернет.";
+                        MessageBox.Show("Ошибка поиска:\r\n" + error.Message, "Поиск", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                        return;
+                    }
+                    if (found.Count > 0) UpdateBackdrop(found[0].Genre);
+                    foreach (Series result in found)
+                    {
+                        int index = items.FindIndex(x => (result.TmdbId > 0 && x.TmdbId == result.TmdbId) ||
+                            (result.TvMazeId > 0 && x.TvMazeId == result.TvMazeId) ||
+                            String.Equals(x.Title, result.Title, StringComparison.OrdinalIgnoreCase));
+                        if (index >= 0) items[index] = result;
+                        else items.Insert(0, result);
+                    }
+                    CatalogStore.Save(items);
+                    RenderCards();
+                    status.Text = "Найдено: " + found.Count + (tmdbToken.Length > 0 ? " · TMDB" : " · TVMaze, ключ не требуется");
+                }));
+            });
+        }
+
+        private void LoadInitialPosters(bool forceRefresh = false)
+        {
+            string token = tmdbToken;
+            foreach (Series series in items)
+            {
+                if (!forceRefresh && !String.IsNullOrWhiteSpace(series.Poster)) continue;
+                ThreadPool.QueueUserWorkItem(_ =>
+                {
+                    Series match = null;
+                    try
+                    {
+                        List<Series> found = token.Length > 0 ? TMDbService.Search(series.Title, token) : TVMazeService.Search(series.Title);
+                        foreach (Series candidate in found)
+                            if (String.Equals(candidate.Title, series.Title, StringComparison.OrdinalIgnoreCase)) { match = candidate; break; }
+                        if (match == null && found.Count > 0) match = found[0];
+                        if ((match == null || String.IsNullOrWhiteSpace(match.Poster)) && token.Length > 0)
+                        {
+                            found = TVMazeService.Search(series.Title);
+                            foreach (Series candidate in found)
+                                if (String.Equals(candidate.Title, series.Title, StringComparison.OrdinalIgnoreCase)) { match = candidate; break; }
+                            if (match == null && found.Count > 0) match = found[0];
+                        }
+                    }
+                    catch
+                    {
+                        if (token.Length > 0)
+                        {
+                            try
+                            {
+                                List<Series> fallback = TVMazeService.Search(series.Title);
+                                foreach (Series candidate in fallback)
+                                    if (String.Equals(candidate.Title, series.Title, StringComparison.OrdinalIgnoreCase)) { match = candidate; break; }
+                                if (match == null && fallback.Count > 0) match = fallback[0];
+                            }
+                            catch { }
+                        }
+                    }
+                    if (match == null || String.IsNullOrWhiteSpace(match.Poster) || IsDisposed) return;
+                    BeginInvoke((Action)(() =>
+                    {
+                        series.Poster = match.Poster;
+                        if (match.TmdbId > 0) series.TmdbId = match.TmdbId;
+                        if (match.TvMazeId > 0) series.TvMazeId = match.TvMazeId;
+                        if (match.Rating > 0) series.Rating = match.Rating;
+                        if (match.Popularity > 0) series.Popularity = match.Popularity;
+                        if (!String.IsNullOrWhiteSpace(match.Genres)) series.Genres = match.Genres;
+                        if (!String.IsNullOrWhiteSpace(match.Genre)) series.Genre = match.Genre;
+                        if (String.IsNullOrWhiteSpace(series.Country)) series.Country = match.Country;
+                        if (String.IsNullOrWhiteSpace(series.Language)) series.Language = match.Language;
+                        if (posterControls.TryGetValue(series, out PictureBox picture)) LoadPosterAsync(match.Poster, picture);
+                        CatalogStore.Save(items);
+                    }));
+                });
+            }
         }
 
         private NumericUpDown YearControl(int left, int top)
         {
             return new NumericUpDown { Location = new Point(left, top), Width = 82, Minimum = 1900, Maximum = 2100, Value = DateTime.Now.Year };
-        }
-
-        private ComboBox FilterCombo(Panel parent, int left, int top, int width, string allText, string[] values)
-        {
-            var combo = new ComboBox
-            {
-                Location = new Point(left, top), Width = width, DropDownStyle = ComboBoxStyle.DropDownList,
-                Font = new Font("Segoe UI", 8.5f)
-            };
-            combo.Items.Add(allText);
-            combo.Items.AddRange(values);
-            combo.SelectedIndex = 0;
-            parent.Controls.Add(combo);
-            return combo;
         }
 
         private Button MakeButton(string text, int left, int top, int width)
@@ -168,58 +340,11 @@ namespace SerialTVCatalog
             };
         }
 
-        private void SearchTvMaze()
-        {
-            string query = searchBox.Text.Trim();
-            if (query.Length == 0)
-            {
-                MessageBox.Show("Введите название сериала для поиска в TVMaze.", "Поиск", MessageBoxButtons.OK, MessageBoxIcon.Information);
-                return;
-            }
-            if (searching) return;
-            searching = true;
-            apiSearch.Enabled = false;
-            status.Text = "Ищем сериалы через TVMaze…";
-
-            ThreadPool.QueueUserWorkItem(_ =>
-            {
-                List<Series> found = null;
-                Exception error = null;
-                try { found = TVMazeService.Search(query); }
-                catch (Exception ex) { error = ex; }
-
-                if (IsDisposed) return;
-                BeginInvoke((Action)(() =>
-                {
-                    searching = false;
-                    apiSearch.Enabled = true;
-                    if (error != null)
-                    {
-                        status.Text = "Не удалось связаться с TVMaze. Проверьте интернет-соединение.";
-                        MessageBox.Show("Ошибка запроса к TVMaze:\n" + error.Message, "Сетевая ошибка", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                        return;
-                    }
-                    if (found.Count > 0) UpdateBackdrop(found[0].Genre);
-                    int added = 0;
-                    foreach (Series result in found)
-                    {
-                        int existingIndex = items.FindIndex(x =>
-                            (result.TvMazeId > 0 && x.TvMazeId == result.TvMazeId) ||
-                            (x.TvMazeId == 0 && String.Equals(x.Title, result.Title, StringComparison.OrdinalIgnoreCase)));
-                        if (existingIndex >= 0) items[existingIndex] = result;
-                        else { items.Insert(0, result); added++; }
-                    }
-                    CatalogStore.Save(items);
-                    RenderCards();
-                    status.Text = "TVMaze: найдено " + found.Count + ", добавлено новых: " + added + ". API-ключ не требуется.";
-                }));
-            });
-        }
-
         private void RenderCards()
         {
             if (cards == null) return;
             cards.SuspendLayout();
+            posterControls.Clear();
             cards.Controls.Clear();
             string query = searchBox == null ? "" : searchBox.Text.Trim();
             string genre = genreFilter == null || genreFilter.SelectedIndex <= 0 ? "Все жанры" : genreFilter.Text;
@@ -234,7 +359,7 @@ namespace SerialTVCatalog
                 if (countryFilter.SelectedIndex > 0 && !String.Equals(series.Country, countryFilter.Text, StringComparison.OrdinalIgnoreCase)) continue;
                 if (languageFilter.SelectedIndex > 0 && !String.Equals(series.Language, languageFilter.Text, StringComparison.OrdinalIgnoreCase)) continue;
                 if (typeFilter.SelectedIndex > 0 && !String.Equals(series.Type, typeFilter.Text, StringComparison.OrdinalIgnoreCase)) continue;
-                if (statusFilter.SelectedIndex > 0 && !String.Equals(series.Status, statusFilter.Text, StringComparison.OrdinalIgnoreCase)) continue;
+                if (statusFilter.SelectedIndex > 0 && !String.IsNullOrWhiteSpace(series.Status) && !String.Equals(series.Status, statusFilter.Text, StringComparison.OrdinalIgnoreCase)) continue;
                 if (ratingFilter.SelectedIndex > 0 && series.Rating < (ratingFilter.SelectedIndex + 6)) continue;
                 visible.Add(series);
             }
@@ -260,6 +385,7 @@ namespace SerialTVCatalog
             var art = new GradientPanel { Dock = DockStyle.Top, Height = 175, Palette = palette, Cursor = Cursors.Hand };
             var poster = new PictureBox { Dock = DockStyle.Fill, SizeMode = PictureBoxSizeMode.Zoom, BackColor = Color.Transparent, Cursor = Cursors.Hand };
             art.Controls.Add(poster);
+            posterControls[series] = poster;
             if (!String.IsNullOrWhiteSpace(series.Poster)) LoadPosterAsync(series.Poster, poster);
             else art.Controls.Add(new Label { Text = "▶", Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleCenter, Font = new Font("Segoe UI", 42, FontStyle.Bold), ForeColor = Color.FromArgb(165, Color.White), BackColor = Color.Transparent, Cursor = Cursors.Hand });
 
@@ -318,7 +444,12 @@ namespace SerialTVCatalog
             {
                 Series detailed = series;
                 Exception error = null;
-                try { detailed = TVMazeService.GetDetails(series); }
+                try
+                {
+                    detailed = tmdbToken.Length > 0
+                        ? TMDbService.Enrich(series, tmdbToken)
+                        : TVMazeService.GetDetails(series);
+                }
                 catch (Exception ex) { error = ex; }
                 if (IsDisposed) return;
                 BeginInvoke((Action)(() =>
@@ -463,7 +594,7 @@ namespace SerialTVCatalog
                 });
                 Controls.Add(new Label
                 {
-                    Text = "АКТЁРСКИЙ СОСТАВ\r\n" + (String.IsNullOrWhiteSpace(series.Cast) ? "Состав доступен после получения данных TVMaze." : series.Cast),
+                    Text = "АКТЁРСКИЙ СОСТАВ\r\n" + (String.IsNullOrWhiteSpace(series.Cast) ? "Состав появится после получения данных TMDB или TVMaze." : series.Cast),
                     Dock = DockStyle.Top, Height = 115, Padding = new Padding(24, 10, 24, 5), ForeColor = Color.Gainsboro, AutoEllipsis = true
                 });
                 var links = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 60, Padding = new Padding(16, 8, 8, 8), BackColor = Color.FromArgb(20, 23, 37) };
@@ -480,6 +611,45 @@ namespace SerialTVCatalog
                 var link = new LinkLabel { Text = caption, AutoSize = true, LinkColor = Color.FromArgb(170, 155, 255), Padding = new Padding(8, 10, 8, 0), Font = new Font("Segoe UI", 9, FontStyle.Bold) };
                 link.Click += (s, e) => { try { System.Diagnostics.Process.Start(url); } catch { MessageBox.Show("Не удалось открыть ссылку."); } };
                 parent.Controls.Add(link);
+            }
+        }
+
+        private class TokenDialog : Form
+        {
+            private readonly TextBox tokenBox;
+            public string Token => tokenBox.Text;
+
+            public TokenDialog(string existingToken)
+            {
+                Text = "Подключить TMDB";
+                Size = new Size(570, 290);
+                MinimumSize = new Size(520, 270);
+                StartPosition = FormStartPosition.CenterParent;
+                FormBorderStyle = FormBorderStyle.FixedDialog;
+                MaximizeBox = false;
+                BackColor = Color.FromArgb(27, 30, 45);
+                ForeColor = Color.White;
+
+                Controls.Add(new Label
+                {
+                    Text = "Вставьте TMDB API Read Access Token (Bearer) или API Key v3.\r\nТокен хранится локально в зашифрованном виде для вашей учётной записи Windows.",
+                    Left = 20, Top = 20, Width = 510, Height = 58, ForeColor = Color.Gainsboro
+                });
+                tokenBox = new TextBox
+                {
+                    Left = 20, Top = 92, Width = 510, Height = 30, Text = existingToken ?? "",
+                    UseSystemPasswordChar = true, BackColor = Color.FromArgb(44, 48, 66), ForeColor = Color.White
+                };
+                Controls.Add(tokenBox);
+                var show = new CheckBox { Text = "Показать токен", Left = 20, Top = 132, Width = 150, ForeColor = Color.Gainsboro };
+                show.CheckedChanged += (s, e) => tokenBox.UseSystemPasswordChar = !show.Checked;
+                Controls.Add(show);
+                var save = new Button { Text = "Сохранить", Left = 310, Top = 190, Width = 100, Height = 34, DialogResult = DialogResult.OK };
+                var cancel = new Button { Text = "Отмена", Left = 420, Top = 190, Width = 100, Height = 34, DialogResult = DialogResult.Cancel };
+                Controls.Add(save);
+                Controls.Add(cancel);
+                AcceptButton = save;
+                CancelButton = cancel;
             }
         }
 

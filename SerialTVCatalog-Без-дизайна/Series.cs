@@ -8,6 +8,7 @@ namespace SerialTVCatalog
     public class Series
     {
         public int TvMazeId { get; set; }
+        public int TmdbId { get; set; }
         public string Title { get; set; }
         public string Genre { get; set; }
         public string Genres { get; set; }
