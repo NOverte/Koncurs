@@ -1,6 +1,6 @@
 # SerialTVCatalog — версия без оформления
 
-Откройте `SerialTVCatalog-Без-дизайна.sln` в Visual Studio и запустите на Windows. Требуется .NET Framework 4.8. Это функциональная минимальная WinForms-версия: таблица, поиск, добавление/изменение/удаление, хранение JSON в `%AppData%\SerialTVCatalog\series.json`.
+Откройте `SerialTVCatalog-Без-дизайна.sln` в Visual Studio и запустите на Windows (F5). Требуется workload «Разработка классических приложений .NET» и .NET Framework 4.8 Developer Pack. Форма поддерживает **Просмотреть конструктор** для настройки свойств окна; элементы таблицы создаются в `MainForm.cs`. Подробности: [`../SerialTVCatalog/РАБОТА_В_VISUAL_STUDIO.md`](../SerialTVCatalog/РАБОТА_В_VISUAL_STUDIO.md). Это простая WinForms-версия с уже заполненным стартовым каталогом, поиском и фильтрацией таблицы. Добавление пользовательских карточек отключено; данные сериалов хранятся в `%AppData%\SerialTVCatalog\series.json`.
 
 ## Как добавить оформление
 Самый быстрый способ — скопировать папку `SerialTVCatalog` (с оформленной версией) и сохранить ее отдельно, чтобы не смешивать простую и оформленную реализации. Либо перенесите из нее `MainForm.cs` в этот проект (заменив старый `MainForm.cs`) и добавьте необходимые ссылки `System.Drawing`, `System.Windows.Forms`, `System.Web.Extensions` в проект.
