@@ -44,6 +44,12 @@ namespace SerialTVCatalog
         private FlowLayoutPanel cards;
         private TextBox searchBox;
         private ComboBox genreFilter;
+        private ComboBox countryFilter;
+        private ComboBox languageFilter;
+        private ComboBox statusFilter;
+        private ComboBox typeFilter;
+        private ComboBox ratingFilter;
+        private ComboBox sortFilter;
         private NumericUpDown fromYear;
         private NumericUpDown toYear;
         private Label status;
@@ -79,44 +85,41 @@ namespace SerialTVCatalog
                 Font = new Font("Segoe UI", 9), ForeColor = Color.LightGray
             });
 
-            var addButton = MakeButton("＋ Добавить", 0, 23, 120);
-            addButton.Anchor = AnchorStyles.Top | AnchorStyles.Right;
-            addButton.Click += (s, e) => EditSeries(null);
-            header.Controls.Add(addButton);
-            Resize += (s, e) => addButton.Left = header.ClientSize.Width - 150;
-            addButton.Left = header.ClientSize.Width - 150;
-
-            var filterBar = new Panel { Dock = DockStyle.Top, Height = 82, Padding = new Padding(18, 10, 18, 8), BackColor = Color.FromArgb(24, 28, 45) };
+            var filterBar = new Panel { Dock = DockStyle.Top, Height = 112, Padding = new Padding(18, 8, 18, 8), BackColor = Color.FromArgb(24, 28, 45) };
             Controls.Add(filterBar);
 
-            searchBox = new TextBox { Location = new Point(14, 12), Width = 230, Height = 29, Font = new Font("Segoe UI", 10) };
+            searchBox = new TextBox { Location = new Point(14, 10), Width = 210, Height = 29, Font = new Font("Segoe UI", 10) };
             searchBox.HandleCreated += (s, e) => SendMessage(searchBox.Handle, EmSetCueBanner, IntPtr.Zero, "Название сериала…");
             searchBox.TextChanged += (s, e) => RenderCards();
             filterBar.Controls.Add(searchBox);
-
-            apiSearch = MakeButton("Искать в TVMaze", 252, 9, 142);
+            apiSearch = MakeButton("Найти", 230, 8, 82);
             apiSearch.Click += (s, e) => SearchTvMaze();
             filterBar.Controls.Add(apiSearch);
 
-            genreFilter = new ComboBox { Location = new Point(410, 12), Width = 175, DropDownStyle = ComboBoxStyle.DropDownList, Font = new Font("Segoe UI", 9) };
-            genreFilter.Items.Add("Все жанры");
-            genreFilter.Items.AddRange(genres);
-            genreFilter.SelectedIndex = 0;
+            genreFilter = FilterCombo(filterBar, 320, 10, 145, "Все жанры", genres);
             genreFilter.SelectedIndexChanged += (s, e) =>
             {
                 UpdateBackdrop(genreFilter.SelectedIndex == 0 ? null : genreFilter.Text);
                 RenderCards();
             };
-            filterBar.Controls.Add(genreFilter);
+            countryFilter = FilterCombo(filterBar, 473, 10, 130, "Все страны", new[] { "United States", "United Kingdom", "Canada", "Australia", "Japan", "South Korea", "France", "Germany", "Не указана" });
+            languageFilter = FilterCombo(filterBar, 611, 10, 120, "Все языки", new[] { "English", "Japanese", "Korean", "French", "German", "Spanish", "Russian" });
+            typeFilter = FilterCombo(filterBar, 739, 10, 115, "Все типы", new[] { "Scripted", "Animation", "Documentary", "Reality", "Talk Show", "News", "Sports" });
+            statusFilter = FilterCombo(filterBar, 862, 10, 112, "Любой статус", new[] { "Running", "Ended", "To Be Determined", "In Development" });
 
-            filterBar.Controls.Add(new Label { Text = "Год с", AutoSize = true, Location = new Point(600, 17), ForeColor = Color.Gainsboro });
-            fromYear = YearControl(650, 12);
+            filterBar.Controls.Add(new Label { Text = "Год выпуска", AutoSize = true, Location = new Point(15, 64), ForeColor = Color.Gainsboro });
+            fromYear = YearControl(95, 57);
             fromYear.Value = 1900;
             filterBar.Controls.Add(fromYear);
-            filterBar.Controls.Add(new Label { Text = "по", AutoSize = true, Location = new Point(745, 17), ForeColor = Color.Gainsboro });
-            toYear = YearControl(772, 12);
+            filterBar.Controls.Add(new Label { Text = "—", AutoSize = true, Location = new Point(182, 63), ForeColor = Color.Gainsboro });
+            toYear = YearControl(201, 57);
             toYear.Value = DateTime.Now.Year;
             filterBar.Controls.Add(toYear);
+
+            ratingFilter = FilterCombo(filterBar, 300, 57, 125, "Любой рейтинг", new[] { "7+", "8+", "9+" });
+            sortFilter = FilterCombo(filterBar, 438, 57, 174, "Сначала популярные", new[] { "По названию", "Сначала новые", "По рейтингу" });
+            foreach (ComboBox filter in new[] { countryFilter, languageFilter, typeFilter, statusFilter, ratingFilter, sortFilter })
+                filter.SelectedIndexChanged += (s, e) => RenderCards();
             fromYear.ValueChanged += (s, e) => RenderCards();
             toYear.ValueChanged += (s, e) => RenderCards();
 
@@ -139,6 +142,20 @@ namespace SerialTVCatalog
         private NumericUpDown YearControl(int left, int top)
         {
             return new NumericUpDown { Location = new Point(left, top), Width = 82, Minimum = 1900, Maximum = 2100, Value = DateTime.Now.Year };
+        }
+
+        private ComboBox FilterCombo(Panel parent, int left, int top, int width, string allText, string[] values)
+        {
+            var combo = new ComboBox
+            {
+                Location = new Point(left, top), Width = width, DropDownStyle = ComboBoxStyle.DropDownList,
+                Font = new Font("Segoe UI", 8.5f)
+            };
+            combo.Items.Add(allText);
+            combo.Items.AddRange(values);
+            combo.SelectedIndex = 0;
+            parent.Controls.Add(combo);
+            return combo;
         }
 
         private Button MakeButton(string text, int left, int top, int width)
@@ -208,11 +225,27 @@ namespace SerialTVCatalog
             string genre = genreFilter == null || genreFilter.SelectedIndex <= 0 ? "Все жанры" : genreFilter.Text;
             int count = 0;
 
+            var visible = new List<Series>();
             foreach (Series series in items)
             {
                 if (query.Length > 0 && (series.Title ?? "").IndexOf(query, StringComparison.OrdinalIgnoreCase) < 0) continue;
-                if (genre != "Все жанры" && series.Genre != genre) continue;
+                if (genre != "Все жанры" && series.Genre != genre && !(series.Genres ?? "").Contains(genre)) continue;
                 if (series.Year > 0 && (series.Year < fromYear.Value || series.Year > toYear.Value)) continue;
+                if (countryFilter.SelectedIndex > 0 && !String.Equals(series.Country, countryFilter.Text, StringComparison.OrdinalIgnoreCase)) continue;
+                if (languageFilter.SelectedIndex > 0 && !String.Equals(series.Language, languageFilter.Text, StringComparison.OrdinalIgnoreCase)) continue;
+                if (typeFilter.SelectedIndex > 0 && !String.Equals(series.Type, typeFilter.Text, StringComparison.OrdinalIgnoreCase)) continue;
+                if (statusFilter.SelectedIndex > 0 && !String.Equals(series.Status, statusFilter.Text, StringComparison.OrdinalIgnoreCase)) continue;
+                if (ratingFilter.SelectedIndex > 0 && series.Rating < (ratingFilter.SelectedIndex + 6)) continue;
+                visible.Add(series);
+            }
+
+            if (sortFilter.SelectedIndex == 1) visible.Sort((a, b) => String.Compare(a.Title, b.Title, StringComparison.OrdinalIgnoreCase));
+            else if (sortFilter.SelectedIndex == 2) visible.Sort((a, b) => b.Year.CompareTo(a.Year));
+            else if (sortFilter.SelectedIndex == 3) visible.Sort((a, b) => b.Rating.CompareTo(a.Rating));
+            else visible.Sort((a, b) => b.Popularity.CompareTo(a.Popularity));
+
+            foreach (Series series in visible)
+            {
                 cards.Controls.Add(CreateCard(series));
                 count++;
             }
@@ -223,7 +256,7 @@ namespace SerialTVCatalog
         private Control CreateCard(Series series)
         {
             string[] palette = palettes.ContainsKey(series.Genre) ? palettes[series.Genre] : palettes["Драма"];
-            var card = new Panel { Width = 224, Height = 310, Margin = new Padding(10), BackColor = Color.FromArgb(31, 34, 50), Cursor = Cursors.Hand };
+            var card = new SeriesCardPanel { Width = 224, Height = 310, Margin = new Padding(10), BackColor = Color.FromArgb(31, 34, 50), Cursor = Cursors.Hand };
             var art = new GradientPanel { Dock = DockStyle.Top, Height = 175, Palette = palette, Cursor = Cursors.Hand };
             var poster = new PictureBox { Dock = DockStyle.Fill, SizeMode = PictureBoxSizeMode.Zoom, BackColor = Color.Transparent, Cursor = Cursors.Hand };
             art.Controls.Add(poster);
@@ -236,8 +269,8 @@ namespace SerialTVCatalog
             card.Controls.Add(new Label { Text = series.Description, Location = new Point(13, 240), Width = 198, Height = 58, Font = new Font("Segoe UI", 8), ForeColor = Color.Gainsboro, AutoEllipsis = true, Cursor = Cursors.Hand });
 
             EventHandler open = (s, e) => OpenDetails(series);
-            EventHandler enter = (s, e) => { card.Top -= 3; card.BackColor = Color.FromArgb(55, 52, 79); };
-            EventHandler leave = (s, e) => { card.Top += 3; card.BackColor = Color.FromArgb(31, 34, 50); };
+            EventHandler enter = (s, e) => { card.IsHovered = true; card.BackColor = Color.FromArgb(55, 52, 79); card.Invalidate(); };
+            EventHandler leave = (s, e) => { card.IsHovered = false; card.BackColor = Color.FromArgb(31, 34, 50); card.Invalidate(); };
             WireCardControls(card, open, enter, leave);
             return card;
         }
@@ -274,8 +307,7 @@ namespace SerialTVCatalog
         {
             if (backdrop == null) return;
             string[] palette = genre != null && palettes.ContainsKey(genre) ? palettes[genre] : palettes["Драма"];
-            backdrop.Palette = palette;
-            backdrop.Invalidate();
+            backdrop.AnimateTo(palette);
         }
 
         private void OpenDetails(Series series)
@@ -302,42 +334,106 @@ namespace SerialTVCatalog
             });
         }
 
-        private void EditSeries(Series existing)
-        {
-            using (var dialog = new EditForm(existing, genres))
-            {
-                if (dialog.ShowDialog(this) != DialogResult.OK) return;
-                if (existing == null) items.Add(dialog.Result);
-                else
-                {
-                    existing.Title = dialog.Result.Title;
-                    existing.Genre = dialog.Result.Genre;
-                    existing.Year = dialog.Result.Year;
-                    existing.Seasons = dialog.Result.Seasons;
-                    existing.Description = dialog.Result.Description;
-                    existing.Poster = dialog.Result.Poster;
-                }
-                CatalogStore.Save(items);
-                RenderCards();
-            }
-        }
-
         private class GradientPanel : Panel
         {
+            private readonly System.Windows.Forms.Timer animation = new System.Windows.Forms.Timer { Interval = 25 };
+            private Color[] startColors;
+            private Color[] endColors;
+            private int animationFrame;
+
             public string[] Palette { get; set; }
+
+            public GradientPanel()
+            {
+                animation.Tick += (s, e) =>
+                {
+                    animationFrame++;
+                    if (animationFrame >= 16)
+                    {
+                        animationFrame = 16;
+                        Palette = new[] { ColorTranslator.ToHtml(endColors[0]), ColorTranslator.ToHtml(endColors[1]), ColorTranslator.ToHtml(endColors[2]) };
+                        animation.Stop();
+                    }
+                    Invalidate();
+                };
+            }
+
+            public void AnimateTo(string[] palette)
+            {
+                startColors = CurrentColors();
+                endColors = new[]
+                {
+                    ColorTranslator.FromHtml(palette[0]),
+                    ColorTranslator.FromHtml(palette[1]),
+                    ColorTranslator.FromHtml(palette[2])
+                };
+                animationFrame = 0;
+                animation.Start();
+            }
+
+            private Color[] CurrentColors()
+            {
+                if (startColors == null || endColors == null || !animation.Enabled)
+                {
+                    string[] palette = Palette ?? new[] { "#1a1a2e", "#16213e", "#0f3460" };
+                    return new[] { ColorTranslator.FromHtml(palette[0]), ColorTranslator.FromHtml(palette[1]), ColorTranslator.FromHtml(palette[2]) };
+                }
+                return BlendColors();
+            }
+
+            private Color[] BlendColors()
+            {
+                float progress = Math.Min(1f, animationFrame / 16f);
+                var blended = new Color[3];
+                for (int i = 0; i < blended.Length; i++)
+                {
+                    blended[i] = Color.FromArgb(
+                        (int)(startColors[i].R + (endColors[i].R - startColors[i].R) * progress),
+                        (int)(startColors[i].G + (endColors[i].G - startColors[i].G) * progress),
+                        (int)(startColors[i].B + (endColors[i].B - startColors[i].B) * progress));
+                }
+                return blended;
+            }
+
             protected override void OnPaintBackground(PaintEventArgs e)
             {
                 if (ClientRectangle.Width == 0 || ClientRectangle.Height == 0) return;
-                string[] colors = Palette ?? new[] { "#1a1a2e", "#16213e", "#0f3460" };
-                using (var brush = new LinearGradientBrush(ClientRectangle,
-                    ColorTranslator.FromHtml(colors[0]), ColorTranslator.FromHtml(colors[2]), 35f))
+                Color[] colors = animation.Enabled ? BlendColors() : CurrentColors();
+                using (var brush = new LinearGradientBrush(ClientRectangle, colors[0], colors[2], 35f))
                 {
                     brush.InterpolationColors = new ColorBlend
                     {
-                        Colors = new[] { ColorTranslator.FromHtml(colors[0]), ColorTranslator.FromHtml(colors[1]), ColorTranslator.FromHtml(colors[2]) },
+                        Colors = colors,
                         Positions = new[] { 0f, 0.5f, 1f }
                     };
                     e.Graphics.FillRectangle(brush, ClientRectangle);
+                }
+            }
+
+            protected override void Dispose(bool disposing)
+            {
+                if (disposing) animation.Dispose();
+                base.Dispose(disposing);
+            }
+        }
+
+        private class SeriesCardPanel : Panel
+        {
+            public bool IsHovered { get; set; }
+
+            public SeriesCardPanel()
+            {
+                DoubleBuffered = true;
+                ResizeRedraw = true;
+            }
+
+            protected override void OnPaint(PaintEventArgs e)
+            {
+                base.OnPaint(e);
+                if (!IsHovered) return;
+                using (var pen = new Pen(Color.FromArgb(190, 161, 255), 3))
+                {
+                    e.Graphics.DrawRectangle(pen, 1, 1, Width - 3, Height - 3);
                 }
             }
         }
@@ -390,72 +486,5 @@ namespace SerialTVCatalog
         private static string YouTubeSearch(string title) => "https://www.youtube.com/results?search_query=" + Uri.EscapeDataString(title + " official trailer");
         private static string Wikipedia(string title) => "https://en.wikipedia.org/wiki/" + Uri.EscapeDataString(title.Replace(' ', '_'));
 
-        private class EditForm : Form
-        {
-            private readonly TextBox title, year, seasons, description, poster;
-            private readonly ComboBox genre;
-            public Series Result { get; private set; }
-
-            public EditForm(Series source, string[] genres)
-            {
-                Text = "Карточка сериала";
-                Size = new Size(470, 510);
-                FormBorderStyle = FormBorderStyle.FixedDialog;
-                StartPosition = FormStartPosition.CenterParent;
-                MaximizeBox = false;
-                BackColor = Color.FromArgb(27, 30, 45);
-                ForeColor = Color.White;
-                int y = 18;
-                title = AddField("Название", source?.Title, ref y);
-                AddLabel("Жанр", y);
-                genre = new ComboBox { Left = 150, Top = y, Width = 270, DropDownStyle = ComboBoxStyle.DropDownList };
-                genre.Items.AddRange(genres);
-                genre.SelectedItem = source?.Genre ?? genres[0];
-                Controls.Add(genre);
-                y += 42;
-                year = AddField("Год выхода", source?.Year.ToString() ?? DateTime.Now.Year.ToString(), ref y);
-                seasons = AddField("Сезоны", source?.Seasons.ToString() ?? "1", ref y);
-                poster = AddField("Постер (URL)", source?.Poster, ref y);
-                description = AddField("Описание", source?.Description, ref y, 62);
-                var save = new Button { Text = "Сохранить", Left = 150, Top = 420, Width = 120, Height = 34, DialogResult = DialogResult.OK };
-                save.Click += (s, e) => ValidateAndBuild();
-                Controls.Add(save);
-            }
-
-            private void ValidateAndBuild()
-            {
-                int parsedYear, parsedSeasons;
-                if (String.IsNullOrWhiteSpace(title.Text) || !int.TryParse(year.Text, out parsedYear) || !int.TryParse(seasons.Text, out parsedSeasons))
-                {
-                    MessageBox.Show("Введите название и корректные значения года и числа сезонов.");
-                    DialogResult = DialogResult.None;
-                    return;
-                }
-                Result = new Series
-                {
-                    Title = title.Text.Trim(), Genre = genre.Text, Year = parsedYear, Seasons = parsedSeasons,
-                    Description = description.Text.Trim(), Poster = poster.Text.Trim(),
-                    TrailerUrl = YouTubeSearch(title.Text.Trim()), WikiUrl = Wikipedia(title.Text.Trim())
-                };
-            }
-
-            private void AddLabel(string text, int top)
-            {
-                Controls.Add(new Label { Text = text, Left = 22, Top = top + 4, Width = 120, ForeColor = Color.Gainsboro });
-            }
-
-            private TextBox AddField(string label, string value, ref int top, int height = 28)
-            {
-                AddLabel(label, top);
-                var field = new TextBox
-                {
-                    Left = 150, Top = top, Width = 270, Height = height, Text = value ?? "", Multiline = height > 28,
-                    BackColor = Color.FromArgb(44, 48, 66), ForeColor = Color.White, BorderStyle = BorderStyle.FixedSingle
-                };
-                Controls.Add(field);
-                top += height + 14;
-                return field;
-            }
-        }
     }
 }

@@ -99,11 +99,25 @@ namespace SerialTVCatalog
             if (DateTime.TryParse(Value(show, "premiered"), out premiered)) premieredYear = premiered.Year;
             string title = Value(show, "name");
             string wiki = "https://en.wikipedia.org/wiki/" + Uri.EscapeDataString(title.Replace(' ', '_'));
-            return new Series
+            List<string> localizedGenres = new List<string>();
+            foreach (string apiGenre in genres)
+            {
+                string localized = MatchGenre(new List<string> { apiGenre });
+                if (!localizedGenres.Contains(localized)) localizedGenres.Add(localized);
+            }
+            string primaryGenre = localizedGenres.Count == 0 ? "Драма" : localizedGenres[0];
+            var series = new Series
             {
                 TvMazeId = Number(show, "id"),
                 Title = title,
-                Genre = MatchGenre(genres),
+                Genre = primaryGenre,
+                Genres = String.Join(", ", localizedGenres),
+                Country = CountryName(show),
+                Language = Value(show, "language"),
+                Status = Value(show, "status"),
+                Type = Value(show, "type"),
+                Rating = DecimalValue(show, "rating", "average"),
+                Popularity = DecimalValue(show, "weight"),
                 Year = premieredYear,
                 Seasons = 0,
                 Description = CleanText(Value(show, "summary")),
@@ -112,6 +126,37 @@ namespace SerialTVCatalog
                 WikiUrl = wiki,
                 OfficialUrl = Value(show, "officialSite")
             };
+            return series;
+        }
+
+        private static string CountryName(Dictionary<string, object> show)
+        {
+            foreach (string source in new[] { "network", "webChannel" })
+            {
+                object value;
+                if (!show.TryGetValue(source, out value) || !(value is Dictionary<string, object>)) continue;
+                object countryValue;
+                var channel = (Dictionary<string, object>)value;
+                if (!channel.TryGetValue("country", out countryValue) || !(countryValue is Dictionary<string, object>)) continue;
+                var country = (Dictionary<string, object>)countryValue;
+                object name;
+                if (country.TryGetValue("name", out name) && name != null) return Convert.ToString(name);
+            }
+            return "Не указана";
+        }
+
+        private static double DecimalValue(Dictionary<string, object> values, string key, string childKey = null)
+        {
+            object value;
+            if (!values.TryGetValue(key, out value) || value == null) return 0;
+            if (childKey != null)
+            {
+                var nested = value as Dictionary<string, object>;
+                if (nested == null || !nested.TryGetValue(childKey, out value) || value == null) return 0;
+            }
+            double result;
+            return double.TryParse(Convert.ToString(value, System.Globalization.CultureInfo.InvariantCulture), System.Globalization.NumberStyles.Any,
+                System.Globalization.CultureInfo.InvariantCulture, out result) ? result : 0;
         }
 
         private static string MatchGenre(List<string> apiGenres)
