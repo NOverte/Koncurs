@@ -62,15 +62,14 @@ namespace SerialTVCatalog
         private GradientPanel backdrop;
         private Button apiSearch;
         private Button filterButton;
-        private Button popularButton;
-        private Button moreButton;
         private Form filterPopup;
         private string tmdbToken;
         private Point? lastFilterLocation;
         private bool searching;
         private int searchPage = 1;
-        private int popularPage = 0;
-        private bool lastRequestWasPopular;
+        private const int MaxAutomaticPages = 5;
+        private string activeSearchQuery;
+        private string activeSearchLanguage;
 
         public MainForm()
         {
@@ -81,6 +80,7 @@ namespace SerialTVCatalog
             BuildInterface();
             RenderCards();
             if (!String.IsNullOrWhiteSpace(tmdbToken)) LoadPopular(1, false);
+            else status.Text = "Стартовый каталог: " + items.Count + " карточек. Для автоматической загрузки каталога TMDB подключите API-токен.";
         }
 
         private void BuildInterface()
@@ -117,17 +117,6 @@ namespace SerialTVCatalog
             var tokenButton = MakeButton("TMDB API", 512, 7, 110);
             tokenButton.Click += (s, e) => ConfigureTmdb();
             toolbar.Controls.Add(tokenButton);
-            popularButton = MakeButton("Популярные", 632, 7, 126);
-            popularButton.Click += (s, e) => LoadPopular(1, true);
-            toolbar.Controls.Add(popularButton);
-            moreButton = MakeButton("Ещё ▾", 768, 7, 90);
-            moreButton.Enabled = true;
-            moreButton.Click += (s, e) =>
-            {
-                if (lastRequestWasPopular || String.IsNullOrWhiteSpace(searchBox.Text)) LoadPopular(popularPage + 1, true);
-                else SearchCatalog(searchPage + 1);
-            };
-            toolbar.Controls.Add(moreButton);
 
             var header = new Panel { Dock = DockStyle.Fill, BackColor = Color.FromArgb(18, 21, 35), Padding = new Padding(22, 10, 20, 6) };
             layout.Controls.Add(header, 0, 1);
@@ -294,57 +283,67 @@ namespace SerialTVCatalog
 
         private void SearchCatalog(int page = 1)
         {
-            if (String.IsNullOrWhiteSpace(searchBox.Text))
-            {
-                MessageBox.Show("Введите название сериала для поиска.", "Поиск", MessageBoxButtons.OK, MessageBoxIcon.Information);
-                return;
-            }
             if (searching) return;
             if (String.IsNullOrWhiteSpace(tmdbToken))
             {
-                MessageBox.Show("Для поиска и каталога TMDB добавьте свой API-токен через кнопку «TMDB API».", "Требуется TMDB", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                MessageBox.Show("Для поиска TMDB добавьте API-токен через кнопку «TMDB API».", "Требуется TMDB", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return;
+            }
+            if (page == 1)
+            {
+                if (String.IsNullOrWhiteSpace(searchBox.Text))
+                {
+                    MessageBox.Show("Введите название сериала для поиска.", "Поиск", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    return;
+                }
+                activeSearchQuery = searchBox.Text.Trim();
+                activeSearchLanguage = ApiLanguage();
             }
 
             searching = true;
             apiSearch.Enabled = false;
-            popularButton.Enabled = false;
-            moreButton.Enabled = false;
+            searchBox.Enabled = false;
             searchPage = page;
-            lastRequestWasPopular = false;
-            string query = searchBox.Text.Trim();
-            string language = ApiLanguage();
-            status.Text = "Ищем страницу " + page + " в TMDB…";
+            string query = activeSearchQuery;
+            string token = tmdbToken;
+            string language = activeSearchLanguage;
+            status.Text = "Поиск TMDB · загружаю страницу " + page + " из " + MaxAutomaticPages + "…";
 
             ThreadPool.QueueUserWorkItem(_ =>
             {
                 List<Series> found = null;
                 Exception error = null;
-                try
-                {
-                    found = TMDbService.Search(query, tmdbToken, language, page);
-                }
+                try { found = TMDbService.Search(query, token, language, page); }
                 catch (Exception ex) { error = ex; }
                 if (IsDisposed) return;
                 BeginInvoke((Action)(() =>
                 {
                     searching = false;
-                    apiSearch.Enabled = true;
-                    popularButton.Enabled = true;
                     if (error != null)
                     {
-                        searchPage = Math.Max(0, page - 1);
-                        moreButton.Enabled = true;
+                        apiSearch.Enabled = true;
+                        searchBox.Enabled = true;
                         status.Text = "Не удалось выполнить поиск. Проверьте ключ TMDB или интернет.";
-                        MessageBox.Show("Ошибка поиска:\r\n" + error.Message, "Поиск", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                        MessageBox.Show("Ошибка поиска:\r\n" + error.Message, "Поиск TMDB", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                        CatalogStore.Save(items);
+                        RenderCards();
                         return;
                     }
-                    if (found.Count > 0) UpdateBackdrop(found[0].Genre);
+
+                    if (page == 1 && found.Count > 0) UpdateBackdrop(found[0].Genre);
                     AddResults(found);
-                    moreButton.Enabled = found.Count >= 20;
+                    if (found.Count >= 20 && page < MaxAutomaticPages)
+                    {
+                        status.Text = "Найдено " + items.Count + " сериалов, автоматически загружаю следующую страницу…";
+                        SearchCatalog(page + 1);
+                        return;
+                    }
+
+                    apiSearch.Enabled = true;
+                    searchBox.Enabled = true;
                     CatalogStore.Save(items);
                     RenderCards();
-                    status.Text = "Найдено на странице: " + found.Count + " · TMDB · язык: " + language;
+                    status.Text = "Поиск завершён: получено до " + (page * 20) + " результатов · всего в каталоге: " + items.Count + " · язык: " + language;
                 }));
             });
         }
@@ -354,45 +353,52 @@ namespace SerialTVCatalog
             if (String.IsNullOrWhiteSpace(tmdbToken))
             {
                 if (showMissingKeyMessage)
-                    MessageBox.Show("Чтобы загружать популярные сериалы страницами из TMDB, сначала добавьте свой API-токен кнопкой «TMDB API».\r\n\r\nБез токена приложение показывает только сохранённый стартовый каталог; сетевой поиск TMDB требует токен.", "Нужен токен TMDB", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    MessageBox.Show("Для автоматической загрузки каталога TMDB добавьте API-токен кнопкой «TMDB API». Без токена доступны только сохранённые карточки.", "Нужен токен TMDB", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return;
             }
             if (searching) return;
             if (page == 1 && searchBox != null) searchBox.Clear();
             searching = true;
             apiSearch.Enabled = false;
-            popularButton.Enabled = false;
-            moreButton.Enabled = false;
-            popularPage = page;
-            lastRequestWasPopular = true;
+            searchBox.Enabled = false;
+            string token = tmdbToken;
             string language = ApiLanguage();
-            status.Text = "Загружаем популярные сериалы TMDB · страница " + page + "…";
+            status.Text = "Автозагрузка популярных сериалов TMDB · страница " + page + " из " + MaxAutomaticPages + "…";
 
             ThreadPool.QueueUserWorkItem(_ =>
             {
                 List<Series> found = null;
                 Exception error = null;
-                try { found = TMDbService.Popular(tmdbToken, language, page); }
+                try { found = TMDbService.Popular(token, language, page); }
                 catch (Exception ex) { error = ex; }
                 if (IsDisposed) return;
                 BeginInvoke((Action)(() =>
                 {
                     searching = false;
-                    apiSearch.Enabled = true;
-                    popularButton.Enabled = true;
                     if (error != null)
                     {
-                        popularPage = Math.Max(0, page - 1);
-                        moreButton.Enabled = true;
+                        apiSearch.Enabled = true;
+                        searchBox.Enabled = true;
                         status.Text = "TMDB не ответил. Проверьте токен и соединение.";
                         MessageBox.Show("Ошибка TMDB:\r\n" + error.Message, "TMDB", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                        CatalogStore.Save(items);
+                        RenderCards();
                         return;
                     }
+
                     AddResults(found);
-                    moreButton.Enabled = found.Count >= 20;
+                    if (found.Count >= 20 && page < MaxAutomaticPages)
+                    {
+                        status.Text = "В каталоге " + items.Count + " сериалов — автоматически загружаю ещё…";
+                        LoadPopular(page + 1, false);
+                        return;
+                    }
+
+                    apiSearch.Enabled = true;
+                    searchBox.Enabled = true;
                     CatalogStore.Save(items);
                     RenderCards();
-                    status.Text = "Загружена страница " + page + " TMDB · сериалов в каталоге: " + items.Count + " · язык: " + language;
+                    status.Text = "Автозагрузка завершена: " + items.Count + " сериалов в каталоге · язык: " + language;
                 }));
             });
         }
