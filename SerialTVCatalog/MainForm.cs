@@ -332,6 +332,13 @@ namespace SerialTVCatalog
             var card = new SeriesCardPanel { Width = 224, Height = 382, Margin = new Padding(10), BackColor = Color.FromArgb(31, 34, 50), Cursor = Cursors.Hand };
             var art = new GradientPanel { Dock = DockStyle.Top, Height = 175, Palette = palette, Cursor = Cursors.Hand };
             art.Controls.Add(new Label { Text = "SERIAL\r\n" + series.Title.ToUpperInvariant() + "\r\n" + series.Genre.ToUpperInvariant(), Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleCenter, Font = new Font("Segoe UI", 19, FontStyle.Bold), ForeColor = Color.White, BackColor = Color.Transparent, Cursor = Cursors.Hand });
+            if (!String.IsNullOrWhiteSpace(series.Poster))
+            {
+                var poster = new PictureBox { Dock = DockStyle.Fill, SizeMode = PictureBoxSizeMode.Zoom, BackColor = Color.Transparent, Cursor = Cursors.Hand };
+                art.Controls.Add(poster);
+                poster.BringToFront();
+                StaticPosterLoader.Load(series.Poster, poster);
+            }
 
             card.Controls.Add(art);
             card.Controls.Add(new Label { Text = series.Title, Location = new Point(13, 185), Width = 198, Height = 27, Font = new Font("Segoe UI", 11, FontStyle.Bold), ForeColor = Color.White, AutoEllipsis = true, Cursor = Cursors.Hand });
