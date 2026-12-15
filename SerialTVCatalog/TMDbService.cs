@@ -13,17 +13,11 @@ namespace SerialTVCatalog
     {
         private const string ApiRoot = "https://api.themoviedb.org/3";
         private const string ImageRoot = "https://image.tmdb.org/t/p/w185";
+        private const string ApiToken = "eyJhbGciOiJIUzI1NiJ9.eyJhdWQiOiIxNTk1ODc2NWU1YWMwZTM5N2Y1ZTY5ZmJkZDk1ZDI3NCIsIm5iZiI6MTc5NzMxNTU1NC41NDIsInN1YiI6IjZiMjBkYmUyNmUyMTZhMDY1MTg0MzgwZSIsInNjb3BlcyI6WyJhcGlfcmVhZCJdLCJ2ZXJzaW9uIjoxfQ.30t-0KoNVXI7I_APS213llh0FpvktwC7-U3M9Js7SXA";
 
         public static string LoadToken()
         {
-            try
-            {
-                string path = SettingsPath;
-                if (!File.Exists(path)) return "";
-                byte[] protectedBytes = File.ReadAllBytes(path);
-                return Encoding.UTF8.GetString(ProtectedData.Unprotect(protectedBytes, null, DataProtectionScope.CurrentUser));
-            }
-            catch { return ""; }
+            return ApiToken;
         }
 
         public static void SaveToken(string token)
