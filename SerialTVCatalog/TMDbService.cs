@@ -12,7 +12,7 @@ namespace SerialTVCatalog
     internal static class TMDbService
     {
         private const string ApiRoot = "https://api.themoviedb.org/3";
-        private const string ImageRoot = "https://image.tmdb.org/t/p/w500";
+        private const string ImageRoot = "https://image.tmdb.org/t/p/w185";
 
         public static string LoadToken()
         {
@@ -67,17 +67,29 @@ namespace SerialTVCatalog
         {
             if (series.TmdbId <= 0)
             {
-                foreach (Series match in Search(series.Title, token, language))
+                List<Series> matches = Search(series.Title, token, language);
+                Series match = null;
+                foreach (Series candidate in matches)
                 {
-                    if (String.Equals(match.Title, series.Title, StringComparison.OrdinalIgnoreCase))
+                    if (String.Equals(candidate.Title, series.Title, StringComparison.OrdinalIgnoreCase))
                     {
-                        series.TmdbId = match.TmdbId;
-                        series.Poster = match.Poster;
-                        series.Rating = match.Rating;
-                        series.Popularity = match.Popularity;
-                        if (!String.IsNullOrWhiteSpace(match.Description)) series.Description = match.Description;
+                        match = candidate;
                         break;
                     }
+                }
+                if (match == null && matches.Count > 0) match = matches[0];
+                if (match != null)
+                {
+                    series.TmdbId = match.TmdbId;
+                    if (!String.IsNullOrWhiteSpace(match.Title)) series.Title = match.Title;
+                    series.Poster = match.Poster;
+                    series.Rating = match.Rating;
+                    series.Popularity = match.Popularity;
+                    series.Genre = match.Genre;
+                    series.Genres = match.Genres;
+                    series.Country = match.Country;
+                    series.Language = match.Language;
+                    if (!String.IsNullOrWhiteSpace(match.Description)) series.Description = match.Description;
                 }
             }
             if (series.TmdbId <= 0) return series;
@@ -112,7 +124,7 @@ namespace SerialTVCatalog
             string wikiUrl = "https://en.wikipedia.org/wiki/" + Uri.EscapeDataString(title.Replace(' ', '_'));
             return new Series
             {
-                TmdbId = Number(data, "id"), Title = title,
+                TmdbId = Number(data, "id"), Title = title, OriginalTitle = Text(data, "original_name"),
                 Genre = genres.Count == 0 ? "Драма" : genres[0], Genres = String.Join(", ", genres),
                 Country = Country(TextArrayFirst(data, "origin_country")),
                 Language = Language(Text(data, "original_language")),

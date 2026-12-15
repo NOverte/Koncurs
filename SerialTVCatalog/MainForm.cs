@@ -1,7 +1,9 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
+using System.Globalization;
 using System.IO;
 using System.Net;
 using System.Runtime.InteropServices;
@@ -42,6 +44,8 @@ namespace SerialTVCatalog
 
         private readonly List<Series> items = CatalogStore.Load();
         private readonly Dictionary<Series, PictureBox> posterControls = new Dictionary<Series, PictureBox>();
+        private readonly ConcurrentDictionary<string, byte[]> posterCache = new ConcurrentDictionary<string, byte[]>();
+        private readonly SemaphoreSlim posterDownloads = new SemaphoreSlim(4);
         private FlowLayoutPanel cards;
         private TextBox searchBox;
         private ComboBox genreFilter;
@@ -76,7 +80,6 @@ namespace SerialTVCatalog
             tmdbToken = TMDbService.LoadToken();
             BuildInterface();
             RenderCards();
-            LoadInitialPosters();
             if (!String.IsNullOrWhiteSpace(tmdbToken)) LoadPopular(1, false);
         }
 
@@ -135,7 +138,7 @@ namespace SerialTVCatalog
             });
             header.Controls.Add(new Label
             {
-                Text = "Каталог сериалов  ·  готовые карточки  ·  TMDB / TVMaze", AutoSize = true, Location = new Point(6, 47),
+                Text = "Каталог сериалов  ·  готовые карточки  ·  TMDB", AutoSize = true, Location = new Point(6, 47),
                 Font = new Font("Segoe UI", 9), ForeColor = Color.LightGray
             });
 
@@ -198,9 +201,15 @@ namespace SerialTVCatalog
             grid.Controls.Add(years, 1, 6);
 
             sortFilter = AddFilter(grid, 7, "Сортировка", "Сначала популярные", new[] { "По названию", "Сначала новые", "По рейтингу" });
-            apiLanguageFilter = AddFilter(grid, 8, "Язык поиска / описаний", "Русский", new[] { "English", "Español", "Français", "Deutsch", "日本語", "한국어", "Português", "Italiano", "中文" });
-            foreach (ComboBox combo in new[] { genreFilter, countryFilter, languageFilter, typeFilter, statusFilter, ratingFilter, sortFilter })
-                combo.SelectedIndexChanged += (s, e) => { if (combo == genreFilter) UpdateBackdrop(combo.SelectedIndex == 0 ? null : combo.Text); RenderCards(); };
+            apiLanguageFilter = AddFilter(grid, 8, "Язык поиска / описаний", "Русский", new[] { "English", "Español", "Français", "Deutsch", "日本語", "한국어", "Português", "Italiano", "中文", "Suomi", "Svenska", "Polski" });
+            apiLanguageFilter.SelectedIndex = DefaultApiLanguageIndex();
+            genreFilter.SelectedIndexChanged += (s, e) =>
+            {
+                UpdateBackdrop(genreFilter.SelectedIndex == 0 ? null : genreFilter.Text);
+                RenderCards();
+            };
+            foreach (ComboBox combo in new[] { countryFilter, languageFilter, typeFilter, statusFilter, ratingFilter, sortFilter })
+                combo.SelectedIndexChanged += (s, e) => RenderCards();
             fromYear.ValueChanged += (s, e) => RenderCards();
             toYear.ValueChanged += (s, e) => RenderCards();
         }
@@ -238,18 +247,34 @@ namespace SerialTVCatalog
                 if (dialog.ShowDialog(this) != DialogResult.OK) return;
                 tmdbToken = dialog.Token.Trim();
                 TMDbService.SaveToken(tmdbToken);
-                if (tmdbToken.Length > 0)
-                {
-                    LoadInitialPosters(true);
-                    LoadPopular(1, true);
-                }
-                status.Text = tmdbToken.Length > 0 ? "TMDB подключен: токен сохранён зашифрованным для этого пользователя." : "TMDB-токен удалён. Поиск остаётся доступен через TVMaze.";
+                if (tmdbToken.Length > 0) LoadPopular(1, true);
+                status.Text = tmdbToken.Length > 0 ? "TMDB подключен: токен сохранён зашифрованным для этого пользователя." : "Токен TMDB удалён. Доступен только стартовый каталог.";
+            }
+        }
+
+        private int DefaultApiLanguageIndex()
+        {
+            switch (CultureInfo.CurrentUICulture.TwoLetterISOLanguageName)
+            {
+                case "en": return 1;
+                case "es": return 2;
+                case "fr": return 3;
+                case "de": return 4;
+                case "ja": return 5;
+                case "ko": return 6;
+                case "pt": return 7;
+                case "it": return 8;
+                case "zh": return 9;
+                case "fi": return 10;
+                case "sv": return 11;
+                case "pl": return 12;
+                default: return 0;
             }
         }
 
         private string ApiLanguage()
         {
-            switch (apiLanguageFilter == null ? 0 : apiLanguageFilter.SelectedIndex)
+            switch (apiLanguageFilter == null ? DefaultApiLanguageIndex() : apiLanguageFilter.SelectedIndex)
             {
                 case 1: return "en-US";
                 case 2: return "es-ES";
@@ -260,6 +285,9 @@ namespace SerialTVCatalog
                 case 7: return "pt-BR";
                 case 8: return "it-IT";
                 case 9: return "zh-CN";
+                case 10: return "fi-FI";
+                case 11: return "sv-SE";
+                case 12: return "pl-PL";
                 default: return "ru-RU";
             }
         }
@@ -272,9 +300,9 @@ namespace SerialTVCatalog
                 return;
             }
             if (searching) return;
-            if (page > 1 && String.IsNullOrWhiteSpace(tmdbToken))
+            if (String.IsNullOrWhiteSpace(tmdbToken))
             {
-                MessageBox.Show("Постраничная загрузка доступна через TMDB. Сначала добавьте свой токен в «TMDB API».");
+                MessageBox.Show("Для поиска и каталога TMDB добавьте свой API-токен через кнопку «TMDB API».", "Требуется TMDB", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return;
             }
 
@@ -286,7 +314,7 @@ namespace SerialTVCatalog
             lastRequestWasPopular = false;
             string query = searchBox.Text.Trim();
             string language = ApiLanguage();
-            status.Text = tmdbToken.Length > 0 ? "Ищем страницу " + page + " в TMDB…" : "Ищем в TVMaze…";
+            status.Text = "Ищем страницу " + page + " в TMDB…";
 
             ThreadPool.QueueUserWorkItem(_ =>
             {
@@ -294,9 +322,7 @@ namespace SerialTVCatalog
                 Exception error = null;
                 try
                 {
-                    found = tmdbToken.Length > 0
-                        ? TMDbService.Search(query, tmdbToken, language, page)
-                        : TVMazeService.Search(query);
+                    found = TMDbService.Search(query, tmdbToken, language, page);
                 }
                 catch (Exception ex) { error = ex; }
                 if (IsDisposed) return;
@@ -313,10 +339,10 @@ namespace SerialTVCatalog
                     }
                     if (found.Count > 0) UpdateBackdrop(found[0].Genre);
                     AddResults(found);
-                    moreButton.Enabled = found.Count >= 20 && tmdbToken.Length > 0;
+                    moreButton.Enabled = found.Count >= 20;
                     CatalogStore.Save(items);
                     RenderCards();
-                    status.Text = "Найдено на странице: " + found.Count + (tmdbToken.Length > 0 ? " · TMDB · " + language : " · TVMaze, ключ не требуется");
+                    status.Text = "Найдено на странице: " + found.Count + " · TMDB · язык: " + language;
                 }));
             });
         }
@@ -326,7 +352,7 @@ namespace SerialTVCatalog
             if (String.IsNullOrWhiteSpace(tmdbToken))
             {
                 if (showMissingKeyMessage)
-                    MessageBox.Show("Чтобы загружать популярные сериалы страницами из TMDB, сначала добавьте свой API-токен кнопкой «TMDB API».\r\n\r\nБез него приложение продолжает показывать готовые карточки и использовать поиск TVMaze.", "Нужен токен TMDB", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    MessageBox.Show("Чтобы загружать популярные сериалы страницами из TMDB, сначала добавьте свой API-токен кнопкой «TMDB API».\r\n\r\nБез токена приложение показывает только сохранённый стартовый каталог; сетевой поиск TMDB требует токен.", "Нужен токен TMDB", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return;
             }
             if (searching) return;
@@ -372,67 +398,11 @@ namespace SerialTVCatalog
             foreach (Series result in found)
             {
                 int index = items.FindIndex(x => (result.TmdbId > 0 && x.TmdbId == result.TmdbId) ||
-                    (result.TvMazeId > 0 && x.TvMazeId == result.TvMazeId) ||
-                    String.Equals(x.Title, result.Title, StringComparison.OrdinalIgnoreCase));
+                    String.Equals(x.Title, result.Title, StringComparison.OrdinalIgnoreCase) ||
+                    (x.TmdbId == 0 && !String.IsNullOrWhiteSpace(result.OriginalTitle) &&
+                     String.Equals(x.Title, result.OriginalTitle, StringComparison.OrdinalIgnoreCase)));
                 if (index >= 0) items[index] = result;
                 else items.Insert(0, result);
-            }
-        }
-
-        private void LoadInitialPosters(bool forceRefresh = false)
-        {
-            string token = tmdbToken;
-            string language = ApiLanguage();
-            foreach (Series series in items)
-            {
-                if (!forceRefresh && !String.IsNullOrWhiteSpace(series.Poster)) continue;
-                ThreadPool.QueueUserWorkItem(_ =>
-                {
-                    Series match = null;
-                    try
-                    {
-                        List<Series> found = token.Length > 0 ? TMDbService.Search(series.Title, token, language) : TVMazeService.Search(series.Title);
-                        foreach (Series candidate in found)
-                            if (String.Equals(candidate.Title, series.Title, StringComparison.OrdinalIgnoreCase)) { match = candidate; break; }
-                        if (match == null && found.Count > 0) match = found[0];
-                        if ((match == null || String.IsNullOrWhiteSpace(match.Poster)) && token.Length > 0)
-                        {
-                            found = TVMazeService.Search(series.Title);
-                            foreach (Series candidate in found)
-                                if (String.Equals(candidate.Title, series.Title, StringComparison.OrdinalIgnoreCase)) { match = candidate; break; }
-                            if (match == null && found.Count > 0) match = found[0];
-                        }
-                    }
-                    catch
-                    {
-                        if (token.Length > 0)
-                        {
-                            try
-                            {
-                                List<Series> fallback = TVMazeService.Search(series.Title);
-                                foreach (Series candidate in fallback)
-                                    if (String.Equals(candidate.Title, series.Title, StringComparison.OrdinalIgnoreCase)) { match = candidate; break; }
-                                if (match == null && fallback.Count > 0) match = fallback[0];
-                            }
-                            catch { }
-                        }
-                    }
-                    if (match == null || String.IsNullOrWhiteSpace(match.Poster) || IsDisposed) return;
-                    BeginInvoke((Action)(() =>
-                    {
-                        series.Poster = match.Poster;
-                        if (match.TmdbId > 0) series.TmdbId = match.TmdbId;
-                        if (match.TvMazeId > 0) series.TvMazeId = match.TvMazeId;
-                        if (match.Rating > 0) series.Rating = match.Rating;
-                        if (match.Popularity > 0) series.Popularity = match.Popularity;
-                        if (!String.IsNullOrWhiteSpace(match.Genres)) series.Genres = match.Genres;
-                        if (!String.IsNullOrWhiteSpace(match.Genre)) series.Genre = match.Genre;
-                        if (String.IsNullOrWhiteSpace(series.Country)) series.Country = match.Country;
-                        if (String.IsNullOrWhiteSpace(series.Language)) series.Language = match.Language;
-                        if (posterControls.TryGetValue(series, out PictureBox picture)) LoadPosterAsync(match.Poster, picture);
-                        CatalogStore.Save(items);
-                    }));
-                });
             }
         }
 
@@ -526,8 +496,15 @@ namespace SerialTVCatalog
             {
                 try
                 {
-                    byte[] bytes;
-                    using (var client = new WebClient()) bytes = client.DownloadData(url);
+                    byte[] bytes = posterCache.GetOrAdd(url, key =>
+                    {
+                        posterDownloads.Wait();
+                        try
+                        {
+                            using (var client = new WebClient()) return client.DownloadData(key);
+                        }
+                        finally { posterDownloads.Release(); }
+                    });
                     using (var stream = new MemoryStream(bytes))
                     using (var image = Image.FromStream(stream))
                     {
@@ -545,12 +522,19 @@ namespace SerialTVCatalog
             if (backdrop == null) return;
             string[] palette = genre != null && palettes.ContainsKey(genre) ? palettes[genre] : palettes["Драма"];
             backdrop.AnimateTo(palette);
+            backdrop.Invalidate(true);
         }
 
         private void OpenDetails(Series series)
         {
             UpdateBackdrop(series.Genre);
-            status.Text = "Загружаем описание и актерский состав…";
+            if (String.IsNullOrWhiteSpace(tmdbToken))
+            {
+                using (var dialog = new DetailsForm(series, new InvalidOperationException("Сначала добавьте TMDB API-токен кнопкой в верхней панели.")))
+                    dialog.ShowDialog(this);
+                return;
+            }
+            status.Text = "Загружаем описание и актерский состав из TMDB…";
             string token = tmdbToken;
             string language = ApiLanguage();
             ThreadPool.QueueUserWorkItem(_ =>
@@ -559,9 +543,7 @@ namespace SerialTVCatalog
                 Exception error = null;
                 try
                 {
-                    detailed = token.Length > 0
-                        ? TMDbService.Enrich(series, token, language)
-                        : TVMazeService.GetDetails(series);
+                    detailed = TMDbService.Enrich(series, token, language);
                 }
                 catch (Exception ex) { error = ex; }
                 if (IsDisposed) return;
@@ -707,7 +689,7 @@ namespace SerialTVCatalog
                 });
                 Controls.Add(new Label
                 {
-                    Text = "АКТЁРСКИЙ СОСТАВ\r\n" + (String.IsNullOrWhiteSpace(series.Cast) ? "Состав появится после получения данных TMDB или TVMaze." : series.Cast),
+                    Text = "АКТЁРСКИЙ СОСТАВ\r\n" + (String.IsNullOrWhiteSpace(series.Cast) ? "Состав появится после получения данных TMDB." : series.Cast),
                     Dock = DockStyle.Top, Height = 115, Padding = new Padding(24, 10, 24, 5), ForeColor = Color.Gainsboro, AutoEllipsis = true
                 });
                 var links = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 60, Padding = new Padding(16, 8, 8, 8), BackColor = Color.FromArgb(20, 23, 37) };
@@ -715,7 +697,7 @@ namespace SerialTVCatalog
                 AddLink(links, "▶ Трейлер", String.IsNullOrWhiteSpace(series.TrailerUrl) ? YouTubeSearch(series.Title) : series.TrailerUrl);
                 AddLink(links, "Wikipedia", String.IsNullOrWhiteSpace(series.WikiUrl) ? Wikipedia(series.Title) : series.WikiUrl);
                 if (!String.IsNullOrWhiteSpace(series.OfficialUrl)) AddLink(links, "Официальный сайт", series.OfficialUrl);
-                if (error != null) links.Controls.Add(new Label { Text = "Не удалось загрузить актерский состав — проверьте интернет.", AutoSize = true, ForeColor = Color.Silver, Padding = new Padding(5, 10, 0, 0) });
+                if (error != null) links.Controls.Add(new Label { Text = "Для полного описания и актёрского состава нужен TMDB API-токен и доступ к интернету.", AutoSize = true, ForeColor = Color.Silver, Padding = new Padding(5, 10, 0, 0) });
                 links.BringToFront();
             }
 
