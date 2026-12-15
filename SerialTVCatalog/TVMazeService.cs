@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Net;
 using System.Text.RegularExpressions;
-using System.Web;
 using System.Web.Script.Serialization;
 
 namespace SerialTVCatalog
@@ -154,7 +153,7 @@ namespace SerialTVCatalog
         private static string CleanText(string html)
         {
             string text = Regex.Replace(html ?? "", "<[^>]+>", " ");
-            return HttpUtility.HtmlDecode(Regex.Replace(text, @"\s+", " ")).Trim();
+            return WebUtility.HtmlDecode(Regex.Replace(text, @"\s+", " ")).Trim();
         }
     }
 }
