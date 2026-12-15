@@ -260,15 +260,7 @@ namespace SerialTVCatalog
             filterPopup.BringToFront();
         }
 
-        private void SearchCatalog(int page = 1)
-        {
-            hasMorePages = false;
-            scrollLoadPending = false;
-            RenderCards();
-            status.Text = "Локальный поиск: " + cards.Controls.Count + " карточек из " + items.Count;
-        }
-
-        private void SearchCatalog(int page = 1)
+        private void SearchCatalog()
         {
             hasMorePages = false;
             scrollLoadPending = false;
