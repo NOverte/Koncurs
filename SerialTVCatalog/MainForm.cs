@@ -150,7 +150,8 @@ namespace SerialTVCatalog
                 BackColor = Color.Transparent, FlowDirection = FlowDirection.LeftToRight
             };
             backdrop.Controls.Add(cards);
-            cards.Scroll += (s, e) => LoadNextPageWhenNeeded();
+            cards.Scroll += (s, e) => ScheduleScrollCheck();
+            cards.MouseWheel += (s, e) => ScheduleScrollCheck();
             BuildFilterPopup();
         }
 
@@ -208,11 +209,18 @@ namespace SerialTVCatalog
             toYear.ValueChanged += (s, e) => RenderCards();
         }
 
+        private void ScheduleScrollCheck()
+        {
+            if (cards == null || cards.IsDisposed || !cards.IsHandleCreated) return;
+            cards.BeginInvoke((Action)LoadNextPageWhenNeeded);
+        }
+
         private void LoadNextPageWhenNeeded()
         {
             if (cards == null || searching || !hasMorePages || scrollLoadPending || !cards.VerticalScroll.Visible) return;
-            int remaining = cards.DisplayRectangle.Height - cards.VerticalScroll.Value - cards.ClientSize.Height;
-            if (remaining > 260) return;
+            int lastScrollValue = Math.Max(0, cards.VerticalScroll.Maximum - cards.VerticalScroll.LargeChange + 1);
+            int remaining = lastScrollValue - cards.VerticalScroll.Value;
+            if (remaining > 240) return;
 
             scrollLoadPending = true;
             hasMorePages = false;
@@ -549,6 +557,7 @@ namespace SerialTVCatalog
             control.Click += open;
             control.MouseEnter += enter;
             control.MouseLeave += leave;
+            control.MouseWheel += (s, e) => ScheduleScrollCheck();
             foreach (Control child in control.Controls) WireCardControls(child, open, enter, leave);
         }
 
